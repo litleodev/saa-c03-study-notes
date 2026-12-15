@@ -29,7 +29,7 @@ const patternsOf = (serviceId) => PATTERNS.filter((p) => patternServiceIds(p).ha
 function renderFlow(p, currentId) {
   return `<div class="flow">${p.flow.map((st) => {
     const { label, id } = parseStep(st);
-    const cls = "step" + (id === currentId ? " current" : "");
+    const cls = "step" + (id && id === currentId ? " current" : "");
     return id ? `<a class="${cls}" href="#${id}">${esc(label)}</a>` : `<span class="${cls} plain">${esc(label)}</span>`;
   }).join('<span class="arrow">→</span>')}</div>`;
 }
@@ -45,8 +45,30 @@ function renderPatternCard(p, currentId) {
 }
 
 // ── Key points: tách "<b>Nhãn:</b> nội dung", nội dung có " · " thì thành danh sách con ──
+// Dạng object { label, note, columns, rows } thì thành bảng, cột đầu in đậm
+function renderKeyPointTable(p) {
+  const head = p.columns.map((c) => `<th>${c}</th>`).join("");
+  const body = p.rows.map((r) => `<tr>${r.map((cell, i) =>
+    `<td data-label="${esc(p.columns[i])}">${i === 0 ? `<b>${cell}</b>` : cell}</td>`
+  ).join("")}</tr>`).join("");
+  return `
+    <div class="kp-row full">
+      <div class="kp-label">${p.label}</div>
+      <div class="kp-body">
+        ${p.note ? `<p class="kp-note">${p.note}</p>` : ""}
+        <table class="kp-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
+      </div>
+    </div>`;
+}
+
+// Gom mọi text của một key point để tìm kiếm
+const keyPointText = (p) =>
+  typeof p === "string" ? p : [p.label, p.note || "", ...p.columns, ...p.rows.flat()].join(" ");
+
 function renderKeyPoints(points) {
   const rows = points.map((p) => {
+    if (typeof p !== "string") return renderKeyPointTable(p);
+
     const m = p.match(/^<b>([^<]+?):<\/b>\s*([\s\S]*)$/);
     const label = m ? m[1] : null;
     const body = m ? m[2] : p;
@@ -69,7 +91,7 @@ function renderKeyPoints(points) {
 // ── Exam tips: "Tình huống → Đáp án" ──
 function renderTips(tips) {
   return `<div class="tips">${tips.map((t) => {
-    const i = t.lastIndexOf(" → ");
+    const i = t.indexOf(" → ");
     if (i < 0) return `<p>${t}</p>`;
     return `<p>${t.slice(0, i)} <span class="ans">→ ${t.slice(i + 3)}</span></p>`;
   }).join("")}</div>`;
@@ -78,7 +100,7 @@ function renderTips(tips) {
 // ── Sidebar ──
 function matches(s, q) {
   if (!q) return true;
-  const hay = [s.name, s.fullName, s.summary, ...s.keyPoints, ...s.examTips].join(" ").toLowerCase();
+  const hay = [s.name, s.fullName, s.summary, ...s.keyPoints.map(keyPointText), ...s.examTips].join(" ").toLowerCase();
   return hay.includes(q);
 }
 
@@ -110,6 +132,28 @@ function list(items, cls = "") {
   return `<ul class="${cls}">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
 }
 
+// ── Từ vựng (vocab.js) ──
+const renderVocabList = (items) => `
+  <dl class="vocab-list">${items.map((v) => `
+    <div class="vocab-item">
+      <dt lang="en">${esc(v.term)}</dt>
+      <dd>${esc(v.meaning)}</dd>
+      <dd class="ex" lang="en">${esc(v.example)}</dd>
+      ${v.hint ? `<dd class="hint">💡 ${esc(v.hint)}</dd>` : ""}
+    </div>`).join("")}</dl>`;
+
+const vocabOf = (serviceId) =>
+  VOCAB.flatMap((g) => g.items).filter((v) => (v.services || []).includes(serviceId));
+
+function renderVocab() {
+  const total = VOCAB.reduce((n, g) => n + g.items.length, 0);
+  return `
+    <aside class="vocab" aria-label="Từ vựng hay gặp trong đề" tabindex="0">
+      <h2>Từ vựng hay gặp trong đề <span class="badge">${total}</span></h2>
+      ${VOCAB.map((g) => `<h3>${esc(g.group)}</h3>${renderVocabList(g.items)}`).join("")}
+    </aside>`;
+}
+
 // ── Pages ──
 function renderDashboard() {
   const total = SERVICES.length;
@@ -127,9 +171,12 @@ function renderDashboard() {
   const nextUp = SERVICES.filter((s) => !learned.has(s.id)).sort((a, b) => b.priority - a.priority).slice(0, 6);
 
   $("#content").innerHTML = `
+    <div class="dash-head">
     <h1>Dashboard</h1>
     <p class="subtitle">Ghi chú kiến thức cho kỳ thi AWS Certified Solutions Architect – Associate (SAA-C03)</p>
+    </div>
 
+    <div class="dash-main">
     <div class="stats">
       <div class="stat"><div class="num">${done}/${total}</div><div class="label">Dịch vụ đã nắm vững</div></div>
       <div class="stat"><div class="num">${mustDone}/${must.length}</div><div class="label">Mục ★★★ đã nắm vững</div></div>
@@ -155,6 +202,8 @@ function renderDashboard() {
 
     <h2>Ký hiệu mức độ</h2>
     ${list([3, 2, 1].map((p) => `<span class="badge">${stars(p)}</span> ${PRIORITY_LABEL[p]}`))}
+    </div>
+    ${renderVocab()}
   `;
 }
 
@@ -178,6 +227,7 @@ function renderService(s) {
   const next = SERVICES[idx + 1];
   const isDone = learned.has(s.id);
   const patterns = patternsOf(s.id);
+  const vocab = vocabOf(s.id);
 
   const compare = s.compare && s.compare.length
     ? `<h2>Dễ nhầm với</h2><table><tr><th>Dịch vụ</th><th>Khác biệt</th></tr>${s.compare.map(([n, d]) => `<tr><td><strong>${n}</strong></td><td>${d}</td></tr>`).join("")}</table>`
@@ -188,22 +238,29 @@ function renderService(s) {
     : "";
 
   $("#content").innerHTML = `
-    <span class="badge">${stars(s.priority)} ${PRIORITY_LABEL[s.priority]}</span>
-    <h1>${esc(s.name)}</h1>
-    <p class="subtitle">${esc(s.fullName)} · ${esc(s.category)}</p>
-    <p class="summary">${s.summary}</p>
+    <div class="detail-full detail-head">
+      <div class="detail-title">
+        <h1>${esc(s.name)}</h1>
+        <span class="subtitle">${esc(s.fullName)} · ${esc(s.category)}</span>
+        <span class="badge">${stars(s.priority)} ${PRIORITY_LABEL[s.priority]}</span>
+      </div>
+      <p class="summary">${s.summary}</p>
+    </div>
 
-    <h2>Kiến thức chính</h2>
-    ${renderKeyPoints(s.keyPoints)}
+    <div class="detail-main">
+      <h2>Kiến thức chính</h2>
+      ${renderKeyPoints(s.keyPoints)}
+      ${patternHtml}
+    </div>
 
-    <h2>Mẹo làm bài thi</h2>
-    ${renderTips(s.examTips)}
+    <div class="detail-side">
+      ${vocab.length ? `<h2>Từ khóa hay gặp trong đề</h2>${renderVocabList(vocab)}` : ""}
+      <h2>Mẹo làm bài thi</h2>
+      ${renderTips(s.examTips)}
+      ${compare}
+    </div>
 
-    ${patternHtml}
-
-    ${compare}
-
-    <div class="actions">
+    <div class="actions detail-full">
       <button id="toggleDone" class="btn ${isDone ? "done" : ""}">${isDone ? "✓ Đã nắm vững" : "Đánh dấu đã nắm vững"}</button>
       ${prev ? `<a class="btn" href="#${prev.id}">← ${esc(prev.name)}</a>` : ""}
       ${next ? `<a class="btn" href="#${next.id}">${esc(next.name)} →</a>` : ""}
@@ -221,6 +278,8 @@ function renderService(s) {
 function route() {
   const id = location.hash.slice(1);
   const s = SERVICES.find((x) => x.id === id);
+  $("#content").classList.toggle("dashboard", id !== "patterns" && !s);
+  $("#content").classList.toggle("detail", Boolean(s));
   if (id === "patterns") renderPatternsPage();
   else if (s) renderService(s);
   else renderDashboard();

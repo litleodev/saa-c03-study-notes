@@ -1,6 +1,8 @@
 // Dữ liệu kiến thức SAA-C03.
 // Mỗi mục: id (dùng cho URL #id), name, fullName, category, priority (3 = rất hay ra, 2 = hay ra, 1 = nên biết),
 // summary, keyPoints[], examTips[], compare[[tên, khác biệt]].
+// keyPoints: mỗi phần tử là chuỗi "<b>Nhãn:</b> nội dung", hoặc bảng { label, note?, columns[], rows[][] }
+// khi cần so sánh nhiều lựa chọn (là gì / dùng khi / phân biệt).
 // Các trường text cho phép dùng HTML đơn giản như <b>.
 
 const SERVICES = [
@@ -13,19 +15,60 @@ const SERVICES = [
     priority: 3,
     summary: "Máy chủ ảo (instance) trên AWS. Nền tảng của rất nhiều câu hỏi về chi phí, hiệu năng và tính sẵn sàng.",
     keyPoints: [
-      "<b>Họ instance:</b> General purpose (M, T), Compute optimized (C), Memory optimized (R, X), Storage optimized (I, D), Accelerated (P, G, Inf).",
-      "<b>Hình thức mua:</b> On-Demand (linh hoạt, đắt nhất) · Reserved Instances / Savings Plans (cam kết 1 hoặc 3 năm, giảm tới ~72%) · Spot (giảm tới ~90%, có thể bị thu hồi với cảnh báo 2 phút) · Dedicated Hosts (cả máy vật lý, dùng cho license BYOL) · Dedicated Instances.",
-      "<b>Placement Groups:</b> Cluster (cùng 1 AZ, độ trễ thấp nhất, HPC) · Spread (mỗi instance trên phần cứng riêng, tối đa 7 instance/AZ/group) · Partition (chia phân vùng, cho Hadoop, Cassandra, Kafka).",
-      "<b>Instance Store:</b> ổ đĩa gắn vật lý, IOPS rất cao nhưng <b>mất dữ liệu</b> khi stop/terminate.",
-      "<b>User Data</b> chạy script lúc khởi động lần đầu. <b>Instance Metadata</b> lấy tại 169.254.169.254.",
-      "<b>EC2 Hibernate:</b> lưu RAM xuống EBS root (phải được mã hóa) để khởi động lại nhanh.",
-      "Gán quyền cho EC2 bằng <b>IAM Role (instance profile)</b>, không lưu access key trên máy."
+      {
+        label: "Họ instance",
+        note: "Chữ cái đầu cho biết họ (m7g → M). Đề thường chỉ mô tả workload \"memory-intensive\", \"compute-intensive\"... và bạn chọn họ tương ứng.",
+        columns: ["Họ", "Đặc điểm", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["T (burstable)", "CPU có mức nền thấp; tích CPU credit lúc rảnh, tiêu credit khi tải tăng vọt.", "Web nhỏ, dev/test, tải thấp và thỉnh thoảng tăng vọt.", "CPU cao liên tục sẽ cạn credit: bị hạ về mức nền, hoặc tính thêm phí ở chế độ Unlimited. Khi đó chọn M hoặc C."],
+          ["M (general purpose)", "CPU và RAM cân bằng (khoảng 4 GB RAM mỗi vCPU).", "App server, backend, database vừa và nhỏ.", "CPU ổn định, không phụ thuộc credit như T."],
+          ["C (compute optimized)", "Nhiều CPU so với RAM (khoảng 2 GB RAM mỗi vCPU).", "Batch, HPC, game server, encode video.", "Nghẽn ở CPU → C. Nghẽn ở RAM → R."],
+          ["R, X (memory optimized)", "Nhiều RAM so với CPU (R khoảng 8 GB mỗi vCPU, X cao hơn nữa).", "Database lớn, cache in-memory, phân tích dữ liệu trong RAM; X cho SAP HANA.", "Tối ưu RAM, không phải tốc độ ổ đĩa."],
+          ["I, D (storage optimized)", "Ổ đĩa cục bộ (instance store): I dùng SSD NVMe, D dùng HDD dung lượng lớn.", "I: NoSQL, OLTP cần IOPS rất cao. D: HDFS, xử lý file lớn tuần tự.", "Dữ liệu trên ổ cục bộ mất khi stop/terminate, nên cần replication hoặc backup."],
+          ["P, G, Trn, Inf (accelerated)", "Có GPU (P, G) hoặc chip ML của AWS (Trn, Inf).", "P, Trn: train ML. G: đồ họa, inference. Inf: inference chi phí thấp.", "Chỉ chọn khi workload thật sự dùng được GPU hoặc chip ML."]
+        ]
+      },
+      {
+        label: "Hình thức mua",
+        note: "Hỏi hai câu: có cam kết dài hạn được không, và có chịu được gián đoạn không? Mức giảm giá là tối đa, so với On-Demand.",
+        columns: ["Hình thức", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["On-Demand", "Trả theo thời gian instance chạy (đa số hệ điều hành tính theo giây, tối thiểu 60 giây). Không cam kết, không trả trước, bật/tắt lúc nào cũng được.", "Workload ngắn hạn, khó đoán, không được gián đoạn; ứng dụng mới chưa biết mức dùng.", "Không có giảm giá và không đảm bảo luôn còn capacity để khởi động."],
+          ["Standard Reserved Instance", "Cam kết 1 hoặc 3 năm cho một cấu hình instance; giảm tới 72%. Trả trước toàn bộ, một phần hoặc không trả trước.", "Tải ổn định, biết chắc họ instance trong suốt kỳ hạn (ví dụ database).", "Không đổi được họ instance, nhưng bán lại được trên RI Marketplace. Loại Zonal (gắn với 1 AZ) có giữ capacity, loại Regional thì không."],
+          ["Convertible Reserved Instance", "Như Standard RI nhưng đổi được họ instance, hệ điều hành, tenancy; giảm tới 66%.", "Tải ổn định nhưng có thể cần đổi loại instance.", "Linh hoạt hơn Standard nhưng giảm ít hơn và không bán lại được."],
+          ["Compute Savings Plans", "Cam kết chi một số tiền mỗi giờ (USD/giờ) trong 1 hoặc 3 năm; giảm tới 66%.", "Dùng ổn định nhưng hay đổi họ, region, hoặc chuyển sang container/serverless.", "Áp dụng cho mọi họ và region, cả <b>Fargate và Lambda</b>. Không giữ capacity."],
+          ["EC2 Instance Savings Plans", "Cũng cam kết USD/giờ, nhưng gắn với một họ instance trong một region; giảm tới 72%.", "Biết chắc họ và region, muốn giảm nhiều nhất mà vẫn đổi được size, hệ điều hành.", "Chỉ áp dụng cho EC2. Không giữ capacity."],
+          ["Spot", "Dùng capacity EC2 đang dư, giảm tới 90%. AWS có thể thu hồi, báo trước 2 phút.", "Việc chịu được gián đoạn, chạy lại được: batch, CI, xử lý ảnh, big data.", "Không dùng cho database hay việc quan trọng không được ngắt."],
+          ["Dedicated Host", "Thuê trọn một máy chủ vật lý, thấy được socket/core và kiểm soát instance nằm trên máy nào.", "License có sẵn (BYOL) tính theo socket/core; yêu cầu tuân thủ.", "Tính tiền theo host. Thường là lựa chọn đắt nhất."],
+          ["Dedicated Instance", "Instance chạy trên phần cứng không dùng chung với account AWS khác.", "Chỉ cần cách ly phần cứng với khách hàng khác.", "Không thấy socket/core, không chọn được máy vật lý, nên không hợp với license theo socket/core."],
+          ["On-Demand Capacity Reservation", "Giữ chỗ capacity trong một AZ cụ thể, không cần cam kết 1 hoặc 3 năm.", "Phải chắc chắn khởi động được instance: sự kiện lớn, dự phòng DR.", "Tự nó không giảm giá; trả giá On-Demand kể cả khi không dùng. Kết hợp được với Savings Plans hoặc Regional RI để giảm giá."]
+        ]
+      },
+      {
+        label: "Placement Groups",
+        note: "Quyết định các instance được đặt gần hay xa nhau trên phần cứng.",
+        columns: ["Kiểu", "Cách đặt", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Cluster", "Đặt sát nhau trong cùng 1 AZ.", "HPC, các node cần độ trễ thấp và băng thông cao.", "Nhanh nhất, nhưng sự cố phần cứng có thể ảnh hưởng nhiều instance cùng lúc."],
+          ["Spread", "Mỗi instance trên phần cứng riêng, trải được nhiều AZ.", "Ít instance quan trọng, cần tránh hỏng cùng lúc.", "Tối đa 7 instance đang chạy mỗi AZ mỗi group."],
+          ["Partition", "Chia thành các nhóm, mỗi nhóm dùng rack riêng; tối đa 7 partition mỗi AZ.", "Hệ phân tán lớn: Hadoop, Cassandra, Kafka.", "Cách ly theo nhóm chứ không theo từng instance, nên chạy được hàng trăm instance."]
+        ]
+      },
+      "<b>Instance Store:</b> ổ đĩa gắn vật lý vào máy chủ, IOPS rất cao. <b>Mất dữ liệu</b> khi stop, hibernate, terminate hoặc hỏng ổ; reboot thì còn. Dùng cho cache, buffer, dữ liệu tạm. Cần giữ dữ liệu lâu dài thì dùng EBS.",
+      "<b>User Data:</b> script tự chạy với quyền root ở lần khởi động đầu tiên, dùng để cài phần mềm và cấu hình ban đầu.",
+      "<b>Instance Metadata:</b> thông tin về chính instance (ID, IP, credential tạm thời của IAM Role), lấy từ bên trong máy tại 169.254.169.254. Nên bắt buộc <b>IMDSv2</b> (phải có token) để giảm rủi ro lộ credential qua lỗi SSRF.",
+      "<b>EC2 Hibernate:</b> lưu nội dung RAM xuống EBS root (phải được mã hóa), lần sau khởi động tiếp tục từ trạng thái cũ. Dùng cho ứng dụng khởi động lâu. Khác với stop: stop làm mất nội dung RAM.",
+      "<b>IAM Role:</b> gán cho EC2 qua instance profile để ứng dụng nhận credential tạm thời, tự đổi định kỳ. Không lưu access key trên máy."
     ],
     examTips: [
-      "Workload chạy liên tục, ổn định → Reserved Instances / Savings Plans.",
+      "Workload chạy liên tục, ổn định từ 1 năm trở lên → Reserved Instances / Savings Plans.",
+      "Cam kết dài hạn nhưng muốn áp dụng cho cả Fargate, Lambda hoặc nhiều region → Compute Savings Plans.",
       "Workload chịu được gián đoạn (batch, xử lý ảnh, CI) → Spot Instances.",
+      "Workload ngắn hạn, khó đoán, không được gián đoạn → On-Demand.",
+      "Phải đảm bảo có capacity ở một AZ cụ thể trong thời gian ngắn, không cam kết dài hạn → On-Demand Capacity Reservation.",
       "Phần mềm có license gắn với socket/core vật lý → Dedicated Hosts.",
-      "Cần độ trễ mạng thấp giữa các node → Cluster Placement Group. Cần cách ly lỗi cho ít instance quan trọng → Spread.",
+      "Cần độ trễ mạng thấp giữa các node → Cluster Placement Group.",
+      "Cần cách ly lỗi cho ít instance quan trọng → Spread Placement Group.",
       "Ứng dụng trên EC2 cần truy cập S3/DynamoDB → gắn IAM Role, không dùng access key."
     ],
     compare: [
@@ -41,10 +84,31 @@ const SERVICES = [
     priority: 3,
     summary: "Tự động tăng giảm số EC2 theo tải và thay thế instance lỗi. Kết hợp với ELB để đạt high availability.",
     keyPoints: [
-      "Cấu hình <b>min / desired / max</b> capacity, dùng <b>Launch Template</b> để định nghĩa instance.",
-      "<b>Chính sách scaling:</b> Target Tracking (giữ một chỉ số ở mức mục tiêu, ví dụ CPU 50%) · Step/Simple Scaling (theo CloudWatch alarm) · Scheduled (theo lịch) · Predictive (dự đoán bằng ML).",
+      {
+        label: "Capacity",
+        note: "Ba con số quyết định ASG được chạy bao nhiêu instance.",
+        columns: ["Thông số", "Ý nghĩa", "Ví dụ (min 2, desired 4, max 10)"],
+        rows: [
+          ["Min", "Số instance tối thiểu, ASG không giảm xuống dưới mức này.", "Đêm vắng khách vẫn còn ít nhất 2 instance."],
+          ["Desired", "Số instance ASG đang cố duy trì. Chính sách scaling hoạt động bằng cách thay đổi con số này.", "1 instance hỏng, còn 3: ASG tự tạo thêm 1 để về lại 4."],
+          ["Max", "Số instance tối đa, dùng để chặn chi phí tăng quá mức.", "Tải cao đến đâu cũng không vượt quá 10."]
+        ]
+      },
+      "<b>Launch Template:</b> khuôn mẫu để tạo instance (AMI, instance type, Security Group, IAM Role, User Data), có quản lý phiên bản. Thay cho Launch Configuration đời cũ.",
+      {
+        label: "Chính sách scaling",
+        note: "Hỏi trước: tải có biết trước không? Biết giờ cụ thể thì Scheduled, có chu kỳ lặp lại thì Predictive, còn lại dùng Target Tracking.",
+        columns: ["Chính sách", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Target Tracking", "Đặt mức mục tiêu cho một chỉ số (ví dụ CPU 50%), ASG tự thêm bớt để giữ mức đó.", "Lựa chọn mặc định cho đa số trường hợp.", "Tự tạo và quản lý CloudWatch alarm, ít cấu hình nhất."],
+          ["Step Scaling", "Alarm kích hoạt, số instance thêm bớt tùy mức vượt ngưỡng (CPU 60–80% thêm 1, trên 80% thêm 3).", "Cần phản ứng khác nhau theo từng mức tải.", "Vẫn phản ứng với alarm mới khi đang scale, không phải chờ cooldown như Simple."],
+          ["Simple Scaling", "Alarm kích hoạt một hành động cố định (ví dụ thêm 1), rồi chờ hết cooldown mới làm tiếp.", "Kiểu cũ, AWS khuyên dùng Target Tracking hoặc Step.", "Chỉ có một mức phản ứng, chậm khi tải tăng nhanh."],
+          ["Scheduled", "Đổi min/desired/max theo giờ định sẵn.", "Biết chính xác thời điểm tải tăng (9h sáng, ngày sale).", "Không nhìn tải thực tế, nên thường kết hợp với Target Tracking."],
+          ["Predictive", "Dùng ML học từ lịch sử tải, tăng instance trước khi tải đến.", "Tải lặp theo chu kỳ ngày/tuần và ứng dụng khởi động lâu.", "Tự tìm ra chu kỳ, còn Scheduled thì bạn phải tự đặt giờ."]
+        ]
+      },
       "<b>Health check:</b> mặc định là EC2 status check; nên bật <b>ELB health check</b> để thay instance khi ứng dụng lỗi.",
-      "<b>Cooldown</b> (mặc định 300 giây) tránh scale liên tục.",
+      "<b>Cooldown:</b> khoảng chờ sau một lần scale (mặc định 300 giây) để instance mới kịp nhận tải, tránh scale liên tục. Áp dụng cho Simple Scaling; Target Tracking và Step dùng <b>instance warmup</b> với mục đích tương tự.",
       "Trải ASG trên <b>nhiều AZ</b> để chịu được sự cố một AZ.",
       "Hỗ trợ kết hợp On-Demand và Spot trong cùng một group (mixed instances policy)."
     ],
@@ -52,7 +116,8 @@ const SERVICES = [
       "Tải tăng theo giờ cố định đã biết trước (ví dụ 9h sáng mỗi ngày) → Scheduled Scaling.",
       "Muốn đơn giản nhất, giữ CPU quanh mức nhất định → Target Tracking.",
       "Instance vẫn chạy nhưng ứng dụng lỗi mà không bị thay → bật ELB health check cho ASG.",
-      "Scale theo số message trong SQS → dùng metric backlog per instance với Target Tracking."
+      "Scale theo số message trong SQS → dùng metric backlog per instance với Target Tracking.",
+      "Tải lặp lại theo chu kỳ, instance khởi động lâu nên scale không kịp → Predictive Scaling."
     ],
     compare: [
       ["ELB", "ELB phân phối traffic; ASG điều chỉnh số lượng instance. Hai dịch vụ thường đi cùng nhau."]
@@ -68,16 +133,28 @@ const SERVICES = [
     keyPoints: [
       "Thời gian chạy tối đa <b>15 phút</b>. Memory 128 MB – 10 GB (CPU tăng theo memory).",
       "Kích hoạt bởi S3, DynamoDB Streams, SQS, SNS, EventBridge, API Gateway, Kinesis...",
-      "<b>Concurrency:</b> giới hạn mặc định theo account/region; dùng Reserved Concurrency để giới hạn hoặc dành riêng; <b>Provisioned Concurrency</b> để tránh cold start.",
+      "<b>Cold start:</b> độ trễ thêm vào khi Lambda phải tạo môi trường chạy mới (tải code, khởi tạo runtime) trước khi xử lý request. Xảy ra khi lâu không có request hoặc khi số request đồng thời tăng.",
+      {
+        label: "Concurrency",
+        note: "Concurrency là số request được xử lý cùng lúc. Vượt giới hạn thì request bị throttle (lỗi 429).",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Mặc định (không đặt gì)", "Mọi function trong account dùng chung một hạn mức mỗi region (mặc định 1.000, xin tăng được).", "Tải bình thường, ít function.", "Một function tăng đột biến có thể chiếm hết phần của function khác."],
+          ["Reserved Concurrency", "Cắt riêng một phần hạn mức cho một function. Phần này vừa là mức đảm bảo, vừa là mức trần.", "Function quan trọng phải luôn có chỗ chạy; hoặc giới hạn để không làm quá tải database.", "Miễn phí. <b>Không</b> giúp giảm cold start."],
+          ["Provisioned Concurrency", "Khởi tạo sẵn một số môi trường chạy, luôn sẵn sàng nhận request.", "API cần độ trễ thấp và ổn định.", "Có phí kể cả khi không có request. Đây là lựa chọn để <b>tránh cold start</b>."]
+        ]
+      },
       "Có thể chạy trong VPC để truy cập RDS, ElastiCache... (dùng <b>RDS Proxy</b> để tránh quá nhiều kết nối DB).",
       "Đóng gói bằng file zip hoặc container image (tối đa 10 GB).",
-      "Lambda@Edge / CloudFront Functions chạy code tại edge location."
+      "<b>Chạy code tại edge:</b> CloudFront Functions cho xử lý rất nhẹ (sửa header, redirect), Lambda@Edge cho xử lý nặng hơn hoặc cần gọi dịch vụ khác. Xem bảng so sánh ở mục CloudFront."
     ],
     examTips: [
       "Xử lý file ngay khi được upload lên S3 (tạo thumbnail...) → S3 Event Notification + Lambda.",
       "Job chạy lâu hơn 15 phút → không dùng Lambda; chọn ECS/Fargate, Batch hoặc EC2.",
       "Nhiều Lambda mở quá nhiều kết nối tới RDS → RDS Proxy.",
-      "Yêu cầu \"serverless\" và \"ít vận hành nhất\" → thường là Lambda + API Gateway + DynamoDB."
+      "Yêu cầu \"serverless\" và \"ít vận hành nhất\" → thường là Lambda + API Gateway + DynamoDB.",
+      "API dùng Lambda bị chậm ở những request đầu → Provisioned Concurrency.",
+      "Giới hạn một Lambda để không chiếm hết concurrency của các function khác → Reserved Concurrency."
     ],
     compare: [
       ["Fargate", "Container serverless, không giới hạn 15 phút, phù hợp service chạy lâu dài."],
@@ -92,20 +169,90 @@ const SERVICES = [
     priority: 2,
     summary: "Các dịch vụ chạy container. ECS là orchestrator riêng của AWS, EKS là Kubernetes managed, Fargate là chế độ chạy không cần server.",
     keyPoints: [
-      "<b>ECS:</b> orchestrator của AWS, đơn giản, tích hợp sâu với ALB, IAM.",
-      "<b>EKS:</b> Kubernetes được quản lý; chọn khi đã dùng Kubernetes hoặc cần tính di động sang nơi khác.",
-      "<b>Launch type:</b> EC2 (tự quản lý node) hoặc <b>Fargate</b> (serverless, AWS lo hạ tầng).",
+      {
+        label: "Chọn orchestrator",
+        note: "Orchestrator quyết định container chạy ở đâu, chạy bao nhiêu bản, và thay bản bị lỗi.",
+        columns: ["Dịch vụ", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["ECS", "Orchestrator riêng của AWS, tích hợp sâu với ALB, IAM, CloudWatch.", "Muốn đơn giản, ít vận hành, chỉ chạy trên AWS.", "Không phí cho control plane, nhưng cấu hình không mang sang nền tảng khác được."],
+          ["EKS", "Kubernetes được AWS quản lý control plane.", "Đã dùng Kubernetes, hoặc cần chạy được cả ở nơi khác.", "Phức tạp hơn và có phí theo giờ cho mỗi cluster."]
+        ]
+      },
+      {
+        label: "Khái niệm ECS",
+        columns: ["Khái niệm", "Là gì", "Ghi nhớ"],
+        rows: [
+          ["Task definition", "Bản mô tả dạng JSON: image nào, bao nhiêu CPU/RAM, port, biến môi trường, IAM role.", "Giống khuôn mẫu, tương tự Launch Template của EC2."],
+          ["Task", "Một lần chạy của task definition, gồm một hoặc nhiều container.", "Hợp với việc chạy xong rồi dừng (batch)."],
+          ["Service", "Giữ cho luôn có đủ N task chạy, tự thay task lỗi, gắn với load balancer và auto scaling.", "Hợp với web/API chạy liên tục, tương tự ASG của EC2."],
+          ["Cluster", "Nhóm logic chứa các task và service.", "Có thể chạy trên EC2, Fargate hoặc cả hai."]
+        ]
+      },
+      {
+        label: "Nơi chạy container",
+        note: "Áp dụng cho cả ECS và EKS.",
+        columns: ["Kiểu", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["EC2", "Container chạy trên các EC2 trong account của bạn.", "Cần GPU, kiểm soát hệ điều hành, hoặc tải lớn và đều để tận dụng RI/Spot.", "Bạn tự patch và scale EC2. Trả tiền theo EC2, kể cả khi còn trống."],
+          ["Fargate", "Khai báo CPU/RAM cho từng task, AWS lo máy chủ.", "Muốn ít vận hành nhất, tải không đều.", "Trả tiền theo CPU/RAM của task. Không truy cập được máy chủ bên dưới."]
+        ]
+      },
       "<b>ECR:</b> registry lưu Docker image.",
-      "ECS gán quyền qua <b>Task Role</b> (quyền cho ứng dụng) và Task Execution Role (để pull image, ghi log).",
+      "<b>Task Role:</b> quyền cho <b>code trong container</b>, ví dụ đọc S3, ghi DynamoDB.",
+      "<b>Task Execution Role:</b> quyền cho <b>ECS</b> khi khởi động task: pull image từ ECR, ghi log, lấy secret để đưa vào container.",
       "Lưu trữ dùng chung giữa các task: gắn <b>EFS</b>."
     ],
     examTips: [
       "Chạy container mà không muốn quản lý server → Fargate.",
       "Công ty đang dùng Kubernetes on-premises, muốn chuyển lên AWS → EKS.",
-      "Các task ECS cần chia sẻ file → EFS."
+      "Các task ECS cần chia sẻ file → EFS.",
+      "Container trong ECS bị từ chối truy cập S3 → cấp quyền trong Task Role.",
+      "ECS task không pull được image từ ECR do thiếu quyền → kiểm tra Task Execution Role."
     ],
     compare: [
       ["Lambda", "Hàm ngắn hạn theo sự kiện, tối đa 15 phút. Container phù hợp service chạy liên tục."]
+    ]
+  },
+  {
+    id: "beanstalk",
+    name: "Elastic Beanstalk",
+    fullName: "AWS Elastic Beanstalk",
+    category: "Compute",
+    priority: 1,
+    summary: "Đưa code lên, AWS tự dựng và vận hành EC2, ASG, load balancer. Dành cho ứng dụng web khi không muốn tự cấu hình hạ tầng.",
+    keyPoints: [
+      "<b>Cách hoạt động:</b> bạn upload code và chọn nền tảng (Java, .NET, Node.js, Python, PHP, Ruby, Go, Docker). Beanstalk tạo EC2, ASG, ELB, theo dõi health và lo việc deploy.",
+      "<b>Khác với serverless:</b> tài nguyên vẫn nằm trong account và bạn vẫn chỉnh được (instance type, SSH vào máy). Beanstalk không tính phí riêng, chỉ trả tiền tài nguyên đã tạo.",
+      {
+        label: "Loại environment",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi"],
+        rows: [
+          ["Web server", "Nhận request HTTP, thường đứng sau load balancer.", "Website, API."],
+          ["Worker", "Lấy việc từ một SQS queue để xử lý nền.", "Việc chạy lâu: gửi email, xử lý ảnh."]
+        ]
+      },
+      {
+        label: "Cách deploy",
+        note: "Đánh đổi giữa tốc độ, chi phí và mức độ an toàn.",
+        columns: ["Cách", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["All at once", "Cập nhật mọi instance cùng lúc.", "Dev/test.", "Nhanh nhất, nhưng <b>có downtime</b>."],
+          ["Rolling", "Cập nhật từng nhóm instance.", "Production chấp nhận giảm công suất tạm thời.", "Không thêm chi phí, nhưng thiếu công suất trong lúc deploy."],
+          ["Rolling with additional batch", "Thêm một nhóm instance mới trước rồi mới cập nhật lần lượt.", "Production phải giữ đủ công suất.", "Tốn thêm một chút chi phí, lâu hơn."],
+          ["Immutable", "Tạo bộ instance mới trong ASG riêng, khỏe mới thay bộ cũ.", "Cần rollback nhanh và an toàn.", "Lỗi thì chỉ cần xóa bộ mới. Tạm thời tốn gấp đôi instance."],
+          ["Traffic splitting", "Đưa một phần trăm traffic sang phiên bản mới để thử.", "Canary test.", "Cần có ALB."]
+        ]
+      },
+      "<b>Database:</b> nên tạo RDS bên ngoài environment. RDS tạo bên trong bị gắn với vòng đời environment, xóa environment có thể mất luôn database."
+    ],
+    examTips: [
+      "Developer chỉ muốn upload code web, không muốn tự cấu hình EC2, ELB, ASG → Elastic Beanstalk.",
+      "Beanstalk cần deploy không downtime và rollback nhanh → Immutable."
+    ],
+    compare: [
+      ["CloudFormation", "Mô tả được mọi loại hạ tầng bằng template, nhưng bạn phải tự viết. Beanstalk chỉ cho ứng dụng web và làm sẵn."],
+      ["Fargate", "Chạy container, không có EC2 để quản lý. Beanstalk vẫn chạy trên EC2 trong account của bạn."],
+      ["Lambda", "Chạy theo sự kiện, tối đa 15 phút, trả tiền theo lần chạy."]
     ]
   },
 
@@ -118,15 +265,45 @@ const SERVICES = [
     priority: 3,
     summary: "Object storage gần như không giới hạn, độ bền 99.999999999% (11 số 9). Dịch vụ xuất hiện nhiều nhất trong đề.",
     keyPoints: [
-      "Object tối đa <b>5 TB</b>; nên dùng <b>Multipart Upload</b> cho file trên 100 MB (bắt buộc với file trên 5 GB).",
+      "Object tối đa <b>5 TB</b> (hiện nay: tới 50 TB từ 12/2025; đề thi có thể vẫn dùng số 5 TB). Nên dùng <b>Multipart Upload</b> cho file trên 100 MB, bắt buộc với file trên 5 GB.",
       "Nhất quán mạnh (strong read-after-write consistency).",
-      "<b>Versioning</b> chống xóa nhầm; <b>MFA Delete</b> bảo vệ thêm.",
+      "<b>Versioning:</b> giữ mọi phiên bản của object. Xóa thông thường chỉ thêm một delete marker, nên khôi phục được bằng cách xóa marker đó. Bật rồi thì chỉ tạm dừng được, không tắt hẳn.",
+      "<b>MFA Delete:</b> bắt nhập mã MFA khi <b>xóa vĩnh viễn một phiên bản</b> hoặc đổi trạng thái versioning. Cần bật versioning, và chỉ root account bật được. Không cấm xóa hoàn toàn như Object Lock.",
       "<b>Replication:</b> CRR (khác region) / SRR (cùng region), yêu cầu bật versioning ở cả hai bucket.",
-      "<b>Mã hóa:</b> SSE-S3 (mặc định) · SSE-KMS (có audit qua CloudTrail, kiểm soát key) · SSE-C (khách tự cung cấp key) · client-side encryption.",
-      "<b>Phân quyền:</b> IAM policy, Bucket Policy, Block Public Access; ACL hiện được khuyến nghị tắt.",
+      {
+        label: "Mã hóa",
+        note: "Điểm khác nhau chính: ai giữ key và ai thực hiện mã hóa.",
+        columns: ["Kiểu", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["SSE-S3", "S3 tự quản lý key và mã hóa. Mặc định cho mọi object mới.", "Chỉ cần mã hóa khi lưu trữ, không có yêu cầu thêm.", "Không phí, không kiểm soát hay audit được key."],
+          ["SSE-KMS", "S3 mã hóa bằng key trong KMS.", "Cần kiểm soát ai được dùng key, cần audit qua CloudTrail.", "Người đọc cần cả quyền S3 lẫn quyền KMS. Có phí và giới hạn số request KMS; bật S3 Bucket Key để giảm."],
+          ["SSE-C", "Bạn gửi key kèm mỗi request (bắt buộc HTTPS), S3 mã hóa rồi bỏ key đi.", "Phải tự giữ key nhưng muốn S3 làm việc mã hóa.", "Mất key là mất dữ liệu. Hiện nay: từ 04/2026 bị tắt mặc định ở bucket mới, muốn dùng phải bật lại."],
+          ["Client-side encryption", "Ứng dụng mã hóa trước khi upload.", "AWS không được thấy dữ liệu gốc.", "Bạn tự lo cả mã hóa lẫn giải mã."]
+        ]
+      },
+      {
+        label: "Phân quyền",
+        columns: ["Cơ chế", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["IAM policy", "Gắn vào user/role, quy định người đó làm được gì trên S3.", "Cấp quyền cho user/role trong account của mình.", "Nhìn từ phía <b>người dùng</b>."],
+          ["Bucket Policy", "Gắn vào bucket, quy định ai được làm gì với bucket.", "Cho account khác truy cập, bắt buộc HTTPS, chỉ cho phép từ CloudFront hoặc một VPC Endpoint.", "Nhìn từ phía <b>tài nguyên</b>."],
+          ["Block Public Access", "Công tắc chặn mọi truy cập public, đặt ở mức bucket hoặc cả account. Bật mặc định ở bucket mới.", "Đảm bảo không ai vô tình mở public.", "Thắng cả bucket policy và ACL: policy có cho public thì vẫn bị chặn."],
+          ["ACL", "Cơ chế cũ, cấp quyền theo từng bucket hoặc object.", "Hầu như không cần nữa.", "Tắt mặc định ở bucket mới; nên dùng policy."]
+        ]
+      },
       "<b>Pre-signed URL:</b> cho phép upload/download tạm thời mà không cần public bucket.",
       "<b>Transfer Acceleration:</b> tăng tốc upload từ xa qua edge location.",
-      "<b>Object Lock</b> (WORM, chế độ Governance/Compliance) và <b>Glacier Vault Lock</b> cho yêu cầu tuân thủ.",
+      {
+        label: "Object Lock",
+        note: "Chống sửa/xóa theo mô hình WORM (ghi một lần, đọc nhiều lần). Cần bật versioning, áp dụng cho từng phiên bản object.",
+        columns: ["Chế độ", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Governance", "Không ai xóa được trong thời hạn, trừ người có quyền đặc biệt (s3:BypassGovernanceRetention).", "Chống xóa nhầm nội bộ, vẫn để admin xử lý ngoại lệ.", "<b>Vẫn có người</b> bỏ qua được."],
+          ["Compliance", "Không ai xóa được trong thời hạn, <b>kể cả root</b>. Không rút ngắn được thời hạn.", "Quy định pháp lý bắt buộc lưu N năm.", "Không có ngoại lệ. Đề ghi \"kể cả admin/root\" thì chọn chế độ này."],
+          ["Legal Hold", "Khóa không có ngày hết hạn, đến khi người có quyền gỡ ra.", "Giữ bằng chứng cho vụ kiện, chưa biết bao lâu.", "Độc lập với hai chế độ trên, không cần đặt thời hạn."]
+        ]
+      },
+      "<b>Glacier Vault Lock:</b> cũng là WORM nhưng đặt bằng policy cho cả một vault của Glacier; đã khóa thì không đổi policy được nữa. Dữ liệu trong bucket S3 thì dùng Object Lock.",
       "<b>S3 Event Notifications</b> → Lambda, SQS, SNS, EventBridge.",
       "Host static website; kết hợp CloudFront + <b>Origin Access Control (OAC)</b> để bucket không cần public."
     ],
@@ -136,7 +313,9 @@ const SERVICES = [
       "Cần audit việc sử dụng key mã hóa → SSE-KMS.",
       "Người dùng toàn cầu upload file lớn chậm → S3 Transfer Acceleration hoặc multipart upload.",
       "Chỉ cho phép truy cập S3 qua CloudFront → OAC + bucket policy.",
-      "EC2 trong private subnet truy cập S3 không qua internet → VPC Gateway Endpoint."
+      "EC2 trong private subnet truy cập S3 không qua internet → VPC Gateway Endpoint.",
+      "Chống xóa nhưng admin được cấp quyền vẫn xóa được khi cần → Object Lock Governance mode.",
+      "Đảm bảo không bucket nào trong account bị public → Block Public Access ở mức account."
     ],
     compare: [
       ["EBS", "Block storage gắn với 1 EC2 trong 1 AZ, dùng làm ổ đĩa."],
@@ -178,9 +357,18 @@ const SERVICES = [
     summary: "Ổ đĩa mạng (block storage) gắn vào EC2, gắn với một AZ, dữ liệu vẫn còn khi stop instance.",
     keyPoints: [
       "Gắn với <b>1 AZ</b>. Muốn chuyển sang AZ hoặc region khác thì dùng <b>snapshot</b> (copy được sang region khác).",
-      "<b>gp3/gp2</b> (SSD đa dụng): gp3 có baseline 3.000 IOPS, chỉnh IOPS và throughput độc lập với dung lượng.",
-      "<b>io1/io2</b> (Provisioned IOPS SSD): cho database cần IOPS cao, ổn định; hỗ trợ <b>Multi-Attach</b> (cùng AZ).",
-      "<b>st1</b> (HDD tối ưu throughput): big data, log. <b>sc1</b> (Cold HDD): rẻ nhất, ít truy cập. HDD không dùng làm ổ boot.",
+      {
+        label: "Loại volume",
+        note: "SSD cho truy cập ngẫu nhiên (tính bằng IOPS), HDD cho đọc ghi tuần tự file lớn (tính bằng throughput).",
+        columns: ["Loại", "Đặc điểm", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["gp3 (SSD)", "Luôn có sẵn 3.000 IOPS và 125 MB/s ở mọi dung lượng; mua thêm IOPS, throughput riêng. Tối đa 16.000 IOPS (hiện nay: 80.000).", "Mặc định cho đa số: ổ boot, web, database vừa và nhỏ.", "IOPS <b>không phụ thuộc dung lượng</b>, giá mỗi GB rẻ hơn gp2."],
+          ["gp2 (SSD)", "IOPS tính theo dung lượng: <b>3 IOPS mỗi GB</b>, tối thiểu 100, tối đa 16.000. Ổ dưới 1 TB burst được lên 3.000.", "Đời cũ, nên chuyển sang gp3.", "Muốn thêm IOPS phải mua thêm dung lượng. Ví dụ ổ 100 GB chỉ có mức nền 300 IOPS."],
+          ["io1 / io2 (SSD)", "Đặt trước số IOPS và được đảm bảo. io2 tối đa 256.000 IOPS.", "Database quan trọng cần IOPS cao và ổn định.", "Đắt nhất. Có <b>Multi-Attach</b>: gắn một ổ vào nhiều EC2 trong cùng AZ."],
+          ["st1 (HDD)", "Tối ưu throughput, tối đa 500 MB/s.", "Big data, log, data warehouse: đọc ghi tuần tự, thường xuyên.", "Không làm ổ boot được. IOPS thấp, không hợp với database."],
+          ["sc1 (HDD)", "Throughput tối đa 250 MB/s.", "Dữ liệu ít truy cập, cần chi phí thấp nhất.", "Rẻ nhất trong các loại EBS. Không làm ổ boot được."]
+        ]
+      },
       "Mã hóa bằng KMS; snapshot của volume mã hóa cũng được mã hóa. Có thể bật mã hóa mặc định cho cả region.",
       "<b>Data Lifecycle Manager</b> tự động tạo và xóa snapshot theo lịch.",
       "Mặc định root volume bị xóa khi terminate (DeleteOnTermination)."
@@ -189,7 +377,9 @@ const SERVICES = [
       "Database cần IOPS cao, ổn định → io2 / io1.",
       "Cần tối ưu chi phí cho ổ SSD thông thường → gp3 (rẻ hơn gp2, IOPS cấu hình độc lập).",
       "Mã hóa volume chưa mã hóa có sẵn → tạo snapshot → copy snapshot có bật mã hóa → tạo volume mới.",
-      "Cần ổ đĩa dùng chung cho nhiều instance ở nhiều AZ → EFS, không phải EBS."
+      "Cần ổ đĩa dùng chung cho nhiều instance ở nhiều AZ → EFS, không phải EBS.",
+      "Ổ gp2 nhỏ bị thiếu IOPS, muốn tăng mà không tăng dung lượng → chuyển sang gp3.",
+      "Đọc ghi tuần tự file lớn, thường xuyên, chi phí thấp → st1."
     ],
     compare: [
       ["Instance Store", "Nhanh hơn nhưng mất dữ liệu khi stop/terminate."],
@@ -205,7 +395,24 @@ const SERVICES = [
     summary: "Các dịch vụ file system dùng chung, được quản lý. EFS cho Linux (NFS); FSx cho Windows, HPC và các hệ thống file chuyên dụng.",
     keyPoints: [
       "<b>EFS:</b> NFS, chỉ cho Linux, nhiều EC2 trên nhiều AZ cùng mount; tự co giãn dung lượng; trả tiền theo dung lượng dùng.",
-      "EFS có lớp lưu trữ Standard / Infrequent Access / Archive cùng lifecycle policy; có loại Regional và One Zone.",
+      {
+        label: "Loại EFS",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Regional", "Lưu dữ liệu trên nhiều AZ.", "Production, cần chịu được sự cố một AZ.", "Mặc định nên chọn."],
+          ["One Zone", "Lưu dữ liệu trong một AZ.", "Dev/test, dữ liệu tạo lại được.", "Rẻ hơn, nhưng AZ gặp sự cố thì không truy cập được và có thể mất dữ liệu."]
+        ]
+      },
+      {
+        label: "EFS throughput mode",
+        columns: ["Chế độ", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Elastic", "Tự tăng giảm theo tải, trả theo lượng dữ liệu đọc ghi.", "Tải khó đoán, tăng đột biến.", "AWS khuyên dùng cho file system mới."],
+          ["Provisioned", "Đặt trước mức throughput, không phụ thuộc dung lượng.", "Biết rõ mức cần và dùng đều.", "Trả tiền cho mức đã đặt."],
+          ["Bursting", "Throughput tăng theo dung lượng đang lưu, tích credit để burst.", "Dung lượng lớn, tải vừa phải.", "File system ít dữ liệu dễ cạn credit và bị chậm. Khi đó đổi sang Elastic hoặc Provisioned."]
+        ]
+      },
+      "<b>EFS storage class:</b> Standard (hay dùng), Infrequent Access (ít dùng), Archive (hiếm khi dùng). Lifecycle policy tự chuyển file theo số ngày không truy cập. Hai lớp sau lưu rẻ hơn nhưng tính phí khi đọc.",
       "<b>FSx for Windows File Server:</b> giao thức SMB, tích hợp Active Directory, hỗ trợ NTFS, có Multi-AZ.",
       "<b>FSx for Lustre:</b> file system hiệu năng cao cho HPC và ML, tích hợp trực tiếp với S3.",
       "<b>FSx for NetApp ONTAP:</b> hỗ trợ NFS, SMB, iSCSI; phù hợp khi di chuyển hệ thống NetApp.",
@@ -214,7 +421,9 @@ const SERVICES = [
     examTips: [
       "Nhiều EC2 Linux cần dùng chung file → EFS.",
       "Ứng dụng Windows cần file share SMB và Active Directory → FSx for Windows File Server.",
-      "HPC hoặc ML training cần throughput rất cao, dữ liệu gốc trên S3 → FSx for Lustre."
+      "HPC hoặc ML training cần throughput rất cao, dữ liệu gốc trên S3 → FSx for Lustre.",
+      "EFS lưu ít dữ liệu nhưng cần throughput cao → Elastic hoặc Provisioned throughput.",
+      "Giảm chi phí EFS khi phần lớn file ít được truy cập → lifecycle policy sang Infrequent Access."
     ],
     compare: [
       ["EBS", "Gắn với 1 instance (trừ io1/io2 Multi-Attach) và 1 AZ."],
@@ -229,7 +438,18 @@ const SERVICES = [
     priority: 2,
     summary: "Các dịch vụ kết nối lưu trữ on-premises với AWS và di chuyển dữ liệu lớn.",
     keyPoints: [
-      "<b>Storage Gateway</b> (kết nối hybrid lâu dài): S3 File Gateway (NFS/SMB → S3) · FSx File Gateway · Volume Gateway (iSCSI, chế độ cached/stored, backup thành EBS snapshot) · Tape Gateway (thay băng từ, lưu vào S3/Glacier).",
+      {
+        label: "Storage Gateway",
+        note: "Cầu nối lâu dài: ứng dụng on-premises dùng giao thức quen thuộc, dữ liệu nằm trên AWS. Chọn loại theo giao thức ứng dụng đang dùng.",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["S3 File Gateway", "Chia sẻ file qua NFS/SMB, mỗi file thành một object trong S3. Cache cục bộ dữ liệu hay dùng.", "Ứng dụng dùng file nhưng muốn lưu trên S3.", "Đọc được object trực tiếp từ S3 và dùng được lifecycle."],
+          ["FSx File Gateway", "Truy cập FSx for Windows qua SMB, có cache cục bộ.", "Văn phòng dùng file share Windows với Active Directory.", "Hiện nay: không nhận khách hàng mới từ 28/10/2024."],
+          ["Volume Gateway – Cached", "Ổ đĩa iSCSI. <b>Dữ liệu chính nằm trên AWS</b>, on-premises chỉ giữ phần hay dùng.", "Muốn giảm dung lượng lưu trữ tại chỗ.", "Dữ liệu ít dùng phải tải từ AWS nên chậm hơn."],
+          ["Volume Gateway – Stored", "Ổ đĩa iSCSI. <b>Toàn bộ dữ liệu nằm on-premises</b>, sao lưu bất đồng bộ lên AWS thành EBS snapshot.", "Cần độ trễ thấp với toàn bộ dữ liệu, dùng AWS làm backup/DR.", "Không giảm được dung lượng tại chỗ."],
+          ["Tape Gateway", "Giả lập thư viện băng từ (VTL), lưu băng ảo vào S3 và Glacier.", "Thay băng từ mà giữ nguyên phần mềm backup.", "Chỉ dùng cho backup, không phải lưu trữ file hằng ngày."]
+        ]
+      },
       "<b>DataSync:</b> đồng bộ và di chuyển dữ liệu online từ NFS/SMB/HDFS sang S3, EFS, FSx; có lập lịch; giữ metadata và quyền file.",
       "<b>Snow Family</b> (Snowball Edge...): thiết bị vật lý chở dữ liệu khi mạng chậm hoặc dữ liệu cỡ hàng chục TB đến PB; có tính năng edge computing (hiện nay: từ 07/11/2025 Snowball Edge chỉ còn cho khách hàng cũ; AWS gợi ý DataSync cho chuyển online, AWS Data Transfer Terminal cho chuyển vật lý, Outposts cho edge computing).",
       "<b>Transfer Family:</b> dịch vụ SFTP/FTPS/FTP được quản lý, lưu vào S3 hoặc EFS."
@@ -239,7 +459,9 @@ const SERVICES = [
       "Chuyển dữ liệu online định kỳ từ NAS on-premises sang EFS/S3 → DataSync.",
       "Ứng dụng on-premises vẫn dùng NFS/SMB nhưng muốn lưu trên S3 → S3 File Gateway.",
       "Thay hệ thống backup băng từ → Tape Gateway.",
-      "Đối tác gửi file qua SFTP → Transfer Family."
+      "Đối tác gửi file qua SFTP → Transfer Family.",
+      "Ổ iSCSI on-premises, cần truy cập nhanh toàn bộ dữ liệu và backup lên AWS → Volume Gateway Stored.",
+      "Ổ iSCSI on-premises sắp hết dung lượng, chỉ một phần dữ liệu hay dùng → Volume Gateway Cached."
     ],
     compare: []
   },
@@ -253,8 +475,16 @@ const SERVICES = [
     priority: 3,
     summary: "Database quan hệ được quản lý: MySQL, PostgreSQL, MariaDB, Oracle, SQL Server, Db2.",
     keyPoints: [
-      "<b>Multi-AZ:</b> standby ở AZ khác, sao chép <b>đồng bộ</b>, tự failover (đổi DNS endpoint). Dùng cho <b>high availability</b>; standby (dạng 1 standby) không phục vụ đọc.",
-      "<b>Read Replicas:</b> sao chép <b>bất đồng bộ</b>, dùng để <b>tăng hiệu năng đọc</b>; có thể đặt ở region khác; có thể promote thành DB độc lập.",
+      {
+        label: "Multi-AZ và Read Replica",
+        note: "Multi-AZ để không bị gián đoạn. Read Replica để đọc nhanh hơn. Đề rất hay đánh tráo hai thứ này.",
+        columns: ["Kiểu", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Multi-AZ DB instance", "1 standby ở AZ khác, sao chép <b>đồng bộ</b>. Lỗi thì tự failover bằng cách đổi DNS, endpoint giữ nguyên, thường mất 1–2 phút.", "High availability cho mọi engine.", "Standby <b>không phục vụ đọc</b>."],
+          ["Multi-AZ DB cluster", "1 writer và <b>2 standby đọc được</b> ở 3 AZ, sao chép bán đồng bộ. Failover thường dưới 35 giây.", "Cần vừa HA, vừa failover nhanh, vừa thêm khả năng đọc.", "Chỉ cho MySQL và PostgreSQL."],
+          ["Read Replica", "Bản sao <b>bất đồng bộ</b>, có endpoint riêng, đặt được ở region khác.", "Tách truy vấn đọc, báo cáo; DR sang region khác.", "Không tự failover, phải promote thủ công. Dữ liệu có thể trễ. Ứng dụng phải tự trỏ truy vấn đọc tới replica."]
+        ]
+      },
       "<b>Automated backup:</b> giữ 1–35 ngày, hỗ trợ point-in-time restore. Manual snapshot giữ tới khi tự xóa.",
       "<b>Mã hóa:</b> chỉ bật được khi tạo. Muốn mã hóa DB có sẵn: snapshot → copy có mã hóa → restore.",
       "<b>RDS Proxy:</b> gom kết nối (connection pooling), giảm thời gian failover, hữu ích với Lambda.",
@@ -267,7 +497,8 @@ const SERVICES = [
       "DB quá tải do nhiều truy vấn đọc (báo cáo) → Read Replica.",
       "DR sang region khác → Cross-Region Read Replica (hoặc Aurora Global Database).",
       "Mã hóa DB đang chạy chưa mã hóa → snapshot → copy mã hóa → restore.",
-      "Cần quyền truy cập hệ điều hành của DB → RDS Custom hoặc tự cài trên EC2."
+      "Cần quyền truy cập hệ điều hành của DB → RDS Custom hoặc tự cài trên EC2.",
+      "MySQL/PostgreSQL cần failover nhanh và standby phục vụ được truy vấn đọc → Multi-AZ DB cluster."
     ],
     compare: [
       ["Aurora", "Hiệu năng cao hơn, lưu trữ tự co giãn, failover nhanh hơn; chỉ tương thích MySQL/PostgreSQL."],
@@ -284,16 +515,28 @@ const SERVICES = [
     keyPoints: [
       "Lưu <b>6 bản sao trên 3 AZ</b>; storage tự tăng tới 128 TB (hiện nay: tới 256 TiB từ Aurora MySQL 3.10 / PostgreSQL 17.5, 16.9, 15.13 trở lên).",
       "Tối đa <b>15 Aurora Replicas</b>, failover thường dưới 30 giây.",
-      "<b>Endpoints:</b> Writer (cluster) endpoint, Reader endpoint (cân bằng tải giữa các replica), Custom endpoint.",
+      {
+        label: "Endpoints",
+        note: "Ứng dụng kết nối qua endpoint thay vì trỏ vào từng instance, nên failover xong không phải đổi cấu hình.",
+        columns: ["Endpoint", "Trỏ tới đâu", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Cluster (writer)", "Instance đang làm primary.", "Ghi dữ liệu.", "Tự trỏ sang primary mới sau failover."],
+          ["Reader", "Chia kết nối ra các Aurora Replica.", "Truy vấn đọc thông thường.", "Cân bằng theo <b>kết nối</b>, không theo từng câu truy vấn."],
+          ["Custom", "Nhóm instance do bạn chọn.", "Dành riêng vài replica cấu hình lớn cho báo cáo.", "Báo cáo nặng không ảnh hưởng người dùng chính."],
+          ["Instance", "Đúng một instance cụ thể.", "Kiểm tra, chẩn đoán lỗi.", "Instance hỏng thì không tự chuyển, không nên dùng cho ứng dụng."]
+        ]
+      },
       "<b>Aurora Serverless v2:</b> tự scale capacity theo tải, hợp với tải không đều hoặc khó đoán.",
       "<b>Aurora Global Database:</b> sao chép sang tối đa 5 region phụ (hiện nay: tối đa 10; mỗi region phụ thêm vào làm primary bớt 1 Aurora Replica) với độ trễ thường dưới 1 giây; RTO khoảng dưới 1 phút.",
-      "Backtrack (MySQL): quay lại thời điểm cũ mà không cần restore.",
-      "Database Cloning: tạo bản sao nhanh để test."
+      "<b>Backtrack:</b> tua ngược database về thời điểm cũ ngay trên cluster hiện tại, tính bằng phút. Chỉ có ở Aurora MySQL. Khác với point-in-time restore: restore tạo ra cluster mới.",
+      "<b>Database Cloning:</b> tạo bản sao nhanh vì ban đầu dùng chung dữ liệu với bản gốc, chỉ lưu thêm phần thay đổi (copy-on-write). Dùng để test với dữ liệu production mà không ảnh hưởng bản gốc."
     ],
     examTips: [
       "Database quan hệ toàn cầu, đọc độ trễ thấp ở nhiều region, DR với RPO/RTO rất thấp → Aurora Global Database.",
       "Tải không đoán trước được, muốn trả tiền theo mức sử dụng → Aurora Serverless v2.",
-      "Tách truy vấn báo cáo ra replica riêng → Custom endpoint."
+      "Tách truy vấn báo cáo ra replica riêng → Custom endpoint.",
+      "Xóa nhầm dữ liệu trên Aurora MySQL, cần quay lại nhanh tại chỗ → Backtrack.",
+      "Cần bản sao database production để test, nhanh và ít tốn dung lượng → Aurora cloning."
     ],
     compare: [
       ["RDS", "Hỗ trợ nhiều engine hơn (Oracle, SQL Server...), rẻ hơn với tải nhỏ."]
@@ -308,8 +551,33 @@ const SERVICES = [
     summary: "NoSQL key-value/document, serverless, độ trễ mili giây một chữ số ở mọi quy mô.",
     keyPoints: [
       "Primary key: Partition key, hoặc Partition key + Sort key. Item tối đa <b>400 KB</b>.",
-      "<b>Capacity mode:</b> On-Demand (trả theo request, cho tải khó đoán) hoặc Provisioned (RCU/WCU, có auto scaling).",
-      "<b>Index:</b> LSI (cùng partition key, phải tạo cùng lúc với bảng) · GSI (partition key khác, tạo bất kỳ lúc nào).",
+      {
+        label: "Capacity mode",
+        columns: ["Chế độ", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["On-Demand", "Trả theo số request thực tế, tự co giãn, không cần đặt trước.", "Tải khó đoán, tăng đột biến, ứng dụng mới.", "Ít vận hành nhất, nhưng thường đắt hơn nếu tải đều và sử dụng cao."],
+          ["Provisioned", "Đặt trước số RCU/WCU mỗi giây, có thể bật auto scaling.", "Tải đều hoặc dự đoán được.", "Vượt mức đã đặt thì bị throttle. Mua được reserved capacity để giảm giá."]
+        ]
+      },
+      "<b>RCU (đọc):</b> 1 RCU = mỗi giây 1 lần đọc strongly consistent, hoặc 2 lần đọc eventually consistent, cho item tới <b>4 KB</b>. Ví dụ đọc 10 item 6 KB mỗi giây: 6 KB làm tròn thành 8 KB = 2 đơn vị, nên cần 20 RCU (strongly) hoặc 10 RCU (eventually).",
+      "<b>WCU (ghi):</b> 1 WCU = mỗi giây 1 lần ghi item tới <b>1 KB</b>. Ví dụ ghi 10 item 2,5 KB mỗi giây: làm tròn thành 3 KB, nên cần 30 WCU. Đọc/ghi kiểu transaction tốn gấp đôi.",
+      {
+        label: "Kiểu đọc",
+        columns: ["Kiểu", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Eventually consistent", "Có thể chưa thấy dữ liệu vừa ghi (thường trễ dưới 1 giây). Là mặc định.", "Chấp nhận dữ liệu cũ trong chốc lát: feed, danh sách sản phẩm.", "Rẻ bằng một nửa."],
+          ["Strongly consistent", "Luôn trả về dữ liệu mới nhất đã ghi thành công.", "Phải đúng ngay: số dư, tồn kho.", "Tốn gấp đôi RCU, không dùng được trên GSI."]
+        ]
+      },
+      {
+        label: "Index",
+        note: "Dùng để truy vấn theo thuộc tính không nằm trong primary key mà không phải quét cả bảng.",
+        columns: ["Loại", "Cấu trúc", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["LSI (Local)", "Cùng partition key với bảng, khác sort key.", "Cùng một nhóm dữ liệu nhưng cần sắp xếp/lọc kiểu khác.", "Phải tạo <b>cùng lúc với bảng</b>. Dùng chung capacity của bảng, đọc strongly consistent được."],
+          ["GSI (Global)", "Partition key và sort key tùy chọn.", "Truy vấn theo thuộc tính hoàn toàn khác (ví dụ tìm theo email).", "Tạo <b>lúc nào cũng được</b>. Có capacity riêng, chỉ đọc eventually consistent."]
+        ]
+      },
       "<b>DAX:</b> cache in-memory cho DynamoDB, độ trễ đọc ở mức micro giây.",
       "<b>DynamoDB Streams:</b> ghi lại thay đổi item, kích hoạt Lambda.",
       "<b>Global Tables:</b> bảng multi-region, multi-active (đọc ghi ở mọi region).",
@@ -321,7 +589,9 @@ const SERVICES = [
       "Cần đọc ở mức micro giây cho DynamoDB → DAX (không phải ElastiCache).",
       "Ứng dụng toàn cầu cần ghi ở nhiều region → Global Tables.",
       "Xử lý ngay khi có item mới được ghi → DynamoDB Streams + Lambda.",
-      "Tải thất thường, không muốn tính capacity → On-Demand mode."
+      "Tải thất thường, không muốn tính capacity → On-Demand mode.",
+      "Bảng đã có sẵn, cần truy vấn theo thuộc tính khác → thêm GSI.",
+      "Ứng dụng phải đọc được ngay dữ liệu vừa ghi → strongly consistent read."
     ],
     compare: [
       ["RDS / Aurora", "SQL quan hệ, hỗ trợ join và transaction phức tạp."],
@@ -336,16 +606,34 @@ const SERVICES = [
     priority: 2,
     summary: "Cache in-memory được quản lý, giảm tải cho database và lưu session.",
     keyPoints: [
-      "<b>Redis/Valkey:</b> có replication, Multi-AZ với auto failover, persistence, backup, cấu trúc dữ liệu phong phú (sorted set cho leaderboard).",
-      "<b>Memcached:</b> đơn giản, multi-thread, sharding; không replication, không persistence.",
-      "Mẫu dùng: <b>Lazy loading</b> (cache-aside) và <b>Write-through</b>; đặt TTL để tránh dữ liệu cũ.",
+      {
+        label: "Chọn engine",
+        columns: ["Engine", "Đặc điểm", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Redis / Valkey", "Có replication, Multi-AZ với auto failover, lưu xuống đĩa, backup; nhiều cấu trúc dữ liệu (sorted set, list, hash).", "Cần HA, giữ dữ liệu, leaderboard, pub/sub, lưu session.", "Đề nhắc tới HA, backup hoặc leaderboard thì chọn loại này."],
+          ["Memcached", "Key-value đơn giản, đa luồng, chia dữ liệu ra nhiều node (sharding).", "Chỉ cần cache đơn giản, mất cũng không sao.", "Không replication, không lưu xuống đĩa: node hỏng là mất phần cache đó."]
+        ]
+      },
+      {
+        label: "Chiến lược cache",
+        note: "Hai cách này thường được dùng kết hợp.",
+        columns: ["Chiến lược", "Cách hoạt động", "Ưu điểm", "Nhược điểm"],
+        rows: [
+          ["Lazy loading (cache-aside)", "Đọc cache trước. Không có (cache miss) thì đọc database rồi ghi vào cache.", "Chỉ cache dữ liệu thật sự được đọc. Cache hỏng thì ứng dụng vẫn chạy, chỉ chậm hơn.", "Lần đọc đầu chậm. Dữ liệu trong cache có thể bị <b>cũ</b> khi database thay đổi."],
+          ["Write-through", "Mỗi lần ghi database thì ghi luôn vào cache.", "Dữ liệu trong cache luôn mới.", "Ghi chậm hơn, và cache chứa cả dữ liệu không ai đọc. Node mới thì trống cho đến khi có lượt ghi."]
+        ]
+      },
+      "<b>TTL:</b> thời gian sống của dữ liệu trong cache, hết hạn thì tự xóa. Giới hạn thời gian dữ liệu bị cũ (Lazy loading) và dọn dữ liệu không dùng (Write-through).",
       "Thường đòi hỏi <b>sửa code ứng dụng</b> để dùng cache.",
       "Lưu session để ứng dụng trở nên stateless."
     ],
     examTips: [
       "Giảm tải đọc cho RDS với truy vấn lặp lại → ElastiCache.",
-      "Cần HA, backup, leaderboard → Redis; cache đơn giản, multi-thread → Memcached.",
-      "Muốn ứng dụng stateless, lưu session bên ngoài → ElastiCache hoặc DynamoDB."
+      "Cache cần HA, backup hoặc leaderboard → Redis / Valkey.",
+      "Cache đơn giản, đa luồng, mất cũng không sao → Memcached.",
+      "Muốn ứng dụng stateless, lưu session bên ngoài → ElastiCache hoặc DynamoDB.",
+      "Cache phải luôn khớp với dữ liệu mới ghi vào database → Write-through.",
+      "Chỉ cache dữ liệu được đọc, chấp nhận cũ trong thời gian ngắn → Lazy loading + TTL."
     ],
     compare: [
       ["DAX", "Chỉ dùng cho DynamoDB, gần như không cần sửa code."],
@@ -377,6 +665,52 @@ const SERVICES = [
     ],
     compare: [
       ["RDS", "OLTP (giao dịch), không tối ưu cho phân tích dữ liệu lớn."]
+    ]
+  },
+  {
+    id: "purpose-built-db",
+    name: "Neptune, DocumentDB, Keyspaces...",
+    fullName: "Amazon Neptune / DocumentDB / Keyspaces / Timestream / MemoryDB",
+    category: "Database",
+    priority: 2,
+    summary: "Các database chuyên cho một kiểu dữ liệu. Đề thường chỉ cần bạn nhận ra từ khóa và chọn đúng tên.",
+    keyPoints: [
+      {
+        label: "Database chuyên dụng",
+        columns: ["Dịch vụ", "Kiểu dữ liệu", "Dùng khi", "Từ khóa trong đề"],
+        rows: [
+          ["Neptune", "<b>Đồ thị</b>: các điểm và mối quan hệ giữa chúng.", "Mạng xã hội, gợi ý kết bạn, phát hiện gian lận, knowledge graph.", "graph, relationships, Gremlin, SPARQL, openCypher"],
+          ["DocumentDB", "<b>Document JSON</b>, tương thích API của MongoDB.", "Chuyển ứng dụng MongoDB lên AWS; catalog, hồ sơ người dùng.", "MongoDB"],
+          ["Keyspaces", "<b>Wide-column</b>, tương thích Apache Cassandra, serverless.", "Chuyển ứng dụng Cassandra lên AWS mà không quản lý cluster.", "Cassandra, CQL"],
+          ["Timestream", "<b>Chuỗi thời gian</b>: giá trị gắn với mốc thời gian.", "Dữ liệu cảm biến IoT, metric vận hành.", "time series. Hiện nay: bản LiveAnalytics không nhận khách mới từ 20/06/2025, AWS hướng sang Timestream for InfluxDB."],
+          ["MemoryDB", "In-memory tương thích Redis/Valkey, <b>lưu bền</b> trên nhiều AZ.", "Muốn dùng Redis làm database chính, không chỉ làm cache.", "Redis-compatible, durable"]
+        ]
+      },
+      {
+        label: "Chọn database theo nhu cầu",
+        note: "Bảng tổng hợp cả những database ở các mục khác.",
+        columns: ["Nhu cầu", "Chọn"],
+        rows: [
+          ["SQL, transaction, join", "RDS / Aurora"],
+          ["Key-value, scale rất lớn, serverless", "DynamoDB"],
+          ["Cache, độ trễ dưới mili giây", "ElastiCache (riêng DynamoDB thì DAX)"],
+          ["Phân tích, báo cáo trên dữ liệu lớn (OLAP)", "Redshift"],
+          ["Truy vấn SQL trực tiếp trên file ở S3", "Athena"],
+          ["Tìm kiếm full-text, phân tích log", "OpenSearch"]
+        ]
+      },
+      "<b>QLDB</b> (sổ cái không sửa được) đã ngừng hoạt động từ 07/2025. Tài liệu ôn cũ có thể vẫn nhắc tới."
+    ],
+    examTips: [
+      "Tìm bạn của bạn bè, gợi ý dựa trên quan hệ → Neptune.",
+      "Chuyển ứng dụng MongoDB lên AWS, sửa code ít nhất → DocumentDB.",
+      "Chuyển cluster Cassandra sang dịch vụ managed → Keyspaces.",
+      "Lưu và phân tích dữ liệu cảm biến theo thời gian → Timestream.",
+      "Cần API Redis nhưng không được mất dữ liệu → MemoryDB."
+    ],
+    compare: [
+      ["DynamoDB", "Cũng lưu document và key-value, nhưng API riêng của AWS. Đề nói ứng dụng đang dùng MongoDB hoặc Cassandra thì chọn DocumentDB hoặc Keyspaces."],
+      ["ElastiCache", "Dùng làm cache, có thể mất dữ liệu mới ghi. MemoryDB lưu bền nên làm được database chính."]
     ]
   },
 
@@ -420,19 +754,48 @@ const SERVICES = [
     priority: 3,
     summary: "Kết nối mạng on-premises với AWS: qua internet có mã hóa (VPN) hoặc qua đường truyền riêng (Direct Connect).",
     keyPoints: [
-      "<b>Site-to-Site VPN:</b> IPsec qua internet, thiết lập nhanh (vài phút đến vài giờ), băng thông và độ trễ không ổn định. Cần Virtual Private Gateway (hoặc Transit Gateway) và Customer Gateway.",
-      "<b>Direct Connect (DX):</b> đường truyền vật lý riêng, ổn định, băng thông cao; mất <b>vài tuần trở lên</b> để thiết lập. Mặc định <b>không mã hóa</b>.",
-      "Mã hóa trên DX: chạy <b>VPN qua DX</b> hoặc dùng MACsec.",
+      {
+        label: "VPN hay Direct Connect",
+        columns: ["Tiêu chí", "Site-to-Site VPN", "Direct Connect (DX)"],
+        rows: [
+          ["Đường truyền", "Qua internet", "Đường vật lý riêng"],
+          ["Thời gian thiết lập", "Vài phút đến vài giờ", "<b>Vài tuần trở lên</b>"],
+          ["Độ ổn định", "Băng thông và độ trễ thay đổi theo internet", "Ổn định, băng thông cao"],
+          ["Mã hóa", "Có sẵn (IPsec)", "<b>Mặc định không mã hóa</b>"],
+          ["Chi phí", "Thấp", "Cao, nhưng phí truyền dữ liệu ra rẻ hơn internet"],
+          ["Dùng khi", "Cần ngay, ngân sách thấp, làm đường dự phòng", "Truyền dữ liệu lớn thường xuyên, cần độ trễ ổn định"]
+        ]
+      },
+      {
+        label: "Thành phần của VPN",
+        columns: ["Thành phần", "Nằm ở đâu", "Vai trò"],
+        rows: [
+          ["Virtual Private Gateway (VGW)", "Phía AWS, gắn vào <b>một VPC</b>", "Đầu nhận kết nối của VPC."],
+          ["Transit Gateway", "Phía AWS", "Thay VGW khi cần nối on-premises với <b>nhiều VPC</b>."],
+          ["Customer Gateway (CGW)", "Khai báo trên AWS, đại diện cho thiết bị phía bạn", "Chứa thông tin router/firewall on-premises, ví dụ địa chỉ IP public."]
+        ]
+      },
+      {
+        label: "Loại kết nối DX",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Dedicated", "Cổng vật lý dành riêng cho bạn: 1, 10, 100 hoặc 400 Gbps.", "Cần băng thông lớn hoặc cần MACsec.", "Đặt qua AWS."],
+          ["Hosted", "Đối tác của AWS chia cho bạn một phần đường truyền: từ 50 Mbps đến 25 Gbps.", "Chỉ cần băng thông nhỏ, hoặc muốn đối tác lo phần kết nối.", "Đặt qua đối tác. Không hỗ trợ MACsec."]
+        ]
+      },
+      "<b>Mã hóa trên DX:</b> chạy <b>VPN qua DX</b> (IPsec, dùng được với mọi loại kết nối) hoặc <b>MACsec</b> (tốc độ cao, chỉ có ở Dedicated từ 10 Gbps trở lên, tại một số location).",
       "<b>Direct Connect Gateway:</b> một kết nối DX tới nhiều VPC ở nhiều region.",
       "HA cho DX: 2 kết nối DX ở 2 location khác nhau, hoặc dùng <b>VPN làm đường dự phòng</b>.",
       "<b>VPN CloudHub:</b> nối nhiều văn phòng với nhau qua VGW.",
       "<b>Client VPN:</b> cho người dùng cá nhân kết nối vào VPC."
     ],
     examTips: [
-      "Cần kết nối ngay hôm nay → VPN. Cần băng thông ổn định lâu dài → Direct Connect.",
+      "Cần kết nối on-premises với AWS ngay hôm nay → Site-to-Site VPN.",
+      "Cần băng thông ổn định lâu dài → Direct Connect.",
       "DX đang dùng, cần đường dự phòng rẻ → Site-to-Site VPN backup.",
       "Dữ liệu qua DX phải được mã hóa → VPN over DX.",
-      "Một DX dùng cho nhiều VPC ở nhiều region → Direct Connect Gateway."
+      "Một DX dùng cho nhiều VPC ở nhiều region → Direct Connect Gateway.",
+      "Nối on-premises với nhiều VPC qua một kết nối VPN → Transit Gateway."
     ],
     compare: []
   },
@@ -444,19 +807,29 @@ const SERVICES = [
     priority: 3,
     summary: "Phân phối traffic tới nhiều target, kiểm tra health, trải trên nhiều AZ.",
     keyPoints: [
-      "<b>ALB (Layer 7):</b> HTTP/HTTPS/WebSocket; routing theo path, host, header, query string; target là EC2, IP, Lambda, container. Tích hợp WAF.",
-      "<b>NLB (Layer 4):</b> TCP/UDP/TLS, hiệu năng cực cao, độ trễ thấp, <b>IP tĩnh (Elastic IP) mỗi AZ</b>. Dùng cho PrivateLink.",
-      "<b>GWLB (Layer 3):</b> đưa traffic qua thiết bị bảo mật bên thứ ba (firewall, IDS/IPS), dùng giao thức GENEVE.",
-      "<b>Sticky sessions:</b> giữ người dùng ở cùng một target.",
-      "<b>SSL/TLS termination</b> với chứng chỉ từ ACM; SNI hỗ trợ nhiều chứng chỉ.",
-      "<b>Connection draining</b> (deregistration delay).",
-      "Cross-zone load balancing: ALB luôn bật ở mức load balancer (có thể tắt ở từng target group); NLB/GWLB tắt mặc định."
+      {
+        label: "Loại load balancer",
+        note: "HTTP/HTTPS thì ALB. TCP/UDP hoặc cần IP tĩnh thì NLB. Đưa traffic qua firewall thì GWLB.",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["ALB (Layer 7)", "Hiểu HTTP/HTTPS/WebSocket. Routing theo path, host, header, query string. Target là EC2, IP, Lambda, container.", "Web, API, microservices.", "Gắn được WAF và đăng nhập qua Cognito. <b>Không có IP tĩnh</b>, chỉ có tên DNS."],
+          ["NLB (Layer 4)", "Chuyển TCP/UDP/TLS, chịu hàng triệu request/giây, độ trễ rất thấp.", "Game, IoT, giao thức không phải HTTP; đối tác cần whitelist IP.", "<b>IP tĩnh mỗi AZ</b> (gắn được Elastic IP). Dùng để tạo dịch vụ PrivateLink. Không routing theo URL."],
+          ["GWLB (Layer 3)", "Đưa mọi gói tin qua nhóm thiết bị bảo mật rồi trả về đường cũ, dùng giao thức GENEVE.", "Firewall, IDS/IPS của bên thứ ba.", "Không phải để chia tải cho ứng dụng."]
+        ]
+      },
+      "<b>Sticky sessions:</b> giữ một người dùng ở cùng một target (ALB dùng cookie). Cần khi session lưu ngay trên máy chủ. Nhược điểm: tải dễ bị lệch, và target hỏng là mất session. Cách tốt hơn là lưu session ở ElastiCache hoặc DynamoDB.",
+      "<b>SSL/TLS termination:</b> load balancer giải mã HTTPS thay cho máy chủ, dùng chứng chỉ từ ACM.",
+      "<b>SNI:</b> cho phép nhiều chứng chỉ trên cùng một listener, nên một ALB/NLB phục vụ được nhiều tên miền HTTPS.",
+      "<b>Connection draining</b> (tên mới: deregistration delay): khi gỡ một target, load balancer ngừng gửi request mới nhưng chờ request đang chạy hoàn tất (mặc định 300 giây). Request ngắn thì giảm xuống để deploy và scale in nhanh hơn.",
+      "<b>Cross-zone load balancing:</b> chia đều traffic cho mọi target ở tất cả AZ, thay vì chia đều theo AZ trước. Cần khi số target giữa các AZ lệch nhau. ALB luôn bật ở mức load balancer (tắt được ở từng target group); NLB/GWLB tắt mặc định."
     ],
     examTips: [
       "Routing theo URL path (/api, /images) hoặc hostname → ALB.",
       "Cần IP tĩnh hoặc traffic TCP/UDP hiệu năng rất cao → NLB.",
       "Kiểm tra toàn bộ traffic bằng firewall appliance bên thứ ba → GWLB.",
-      "Giao thức không phải HTTP (game UDP...) → NLB."
+      "Giao thức không phải HTTP (game UDP...) → NLB.",
+      "Request đang xử lý bị ngắt khi ASG scale in → kiểm tra deregistration delay.",
+      "Các AZ có số instance khác nhau nên tải bị lệch → bật cross-zone load balancing."
     ],
     compare: [
       ["Global Accelerator", "Cung cấp IP anycast toàn cầu, đặt phía trước ALB/NLB ở nhiều region."]
@@ -471,7 +844,21 @@ const SERVICES = [
     summary: "DNS được quản lý, có health check và nhiều chính sách routing.",
     keyPoints: [
       "<b>Record:</b> A, AAAA, CNAME, <b>Alias</b>. Alias trỏ tới tài nguyên AWS (ELB, CloudFront, S3 website...), miễn phí truy vấn và dùng được ở <b>zone apex</b> (example.com); CNAME thì không.",
-      "<b>Routing policies:</b> Simple · Weighted (chia % traffic, canary) · Latency (độ trễ thấp nhất) · Failover (active-passive) · Geolocation (theo vị trí người dùng) · Geoproximity (theo khoảng cách, có bias) · Multivalue answer · IP-based.",
+      {
+        label: "Routing policies",
+        note: "Hỏi: đề muốn chọn đích theo tỷ lệ, theo tốc độ, theo vị trí, hay theo tình trạng sống/chết?",
+        columns: ["Chính sách", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Simple", "Trả về một hoặc nhiều giá trị, không có điều kiện.", "Chỉ có một tài nguyên.", "Không gắn được health check."],
+          ["Weighted", "Chia traffic theo trọng số (ví dụ 90/10).", "Canary, blue/green, A/B test.", "Chia theo tỷ lệ, không quan tâm người dùng ở đâu."],
+          ["Latency", "Chọn region có độ trễ mạng thấp nhất với người dùng.", "Ứng dụng nhiều region, ưu tiên tốc độ.", "Dựa trên độ trễ đo được, không phải khoảng cách: region gần nhất chưa chắc nhanh nhất."],
+          ["Failover", "Trả về primary; health check báo lỗi thì chuyển sang secondary.", "DR active-passive.", "Primary bắt buộc có health check."],
+          ["Geolocation", "Chọn theo <b>người dùng ở đâu</b> (châu lục, quốc gia, bang của Mỹ).", "Nội dung theo ngôn ngữ, giới hạn theo luật từng nước.", "Luật cứng theo lãnh thổ. Nên có bản ghi Default cho vị trí không xác định."],
+          ["Geoproximity", "Chọn theo <b>khoảng cách</b> giữa người dùng và tài nguyên; chỉnh <b>bias</b> để mở rộng hoặc thu hẹp vùng phục vụ.", "Muốn dồn thêm traffic sang một region.", "Đề nhắc tới \"bias\" hoặc \"shift traffic\" giữa các vùng thì chọn loại này."],
+          ["Multivalue answer", "Trả về tối đa 8 giá trị còn khỏe, chọn ngẫu nhiên.", "Phân tải đơn giản ở mức DNS.", "Khác Simple ở chỗ có health check. Không thay thế được ELB."],
+          ["IP-based", "Chọn theo dải IP (CIDR) của người dùng do bạn khai báo.", "Biết trước dải IP, ví dụ đưa khách của một nhà mạng tới endpoint riêng.", "Dựa trên danh sách IP của bạn, không phải vị trí AWS suy ra."]
+        ]
+      },
       "<b>Health checks</b> kết hợp với Failover routing; có thể theo dõi CloudWatch alarm.",
       "Public hosted zone và Private hosted zone (trong VPC).",
       "<b>Route 53 Resolver endpoints</b> phân giải DNS hybrid giữa on-premises và VPC."
@@ -481,7 +868,9 @@ const SERVICES = [
       "Chia dần 10% traffic sang phiên bản mới → Weighted.",
       "Nội dung khác nhau theo quốc gia hoặc yêu cầu pháp lý → Geolocation.",
       "Người dùng toàn cầu tới region có độ trễ thấp nhất → Latency-based.",
-      "DR active-passive → Failover routing + health check."
+      "DR active-passive → Failover routing + health check.",
+      "Chuyển bớt người dùng từ region này sang region lân cận bằng cách chỉnh vùng phục vụ → Geoproximity với bias.",
+      "Trả về nhiều IP và tự loại IP bị lỗi mà không dùng ELB → Multivalue answer."
     ],
     compare: [
       ["Global Accelerator", "Failover nhanh hơn vì không phụ thuộc cache DNS (TTL)."]
@@ -497,16 +886,34 @@ const SERVICES = [
     keyPoints: [
       "<b>CloudFront:</b> CDN cache nội dung tại edge location. Origin là S3, ALB, EC2, hoặc HTTP server bất kỳ.",
       "Bảo vệ origin S3 bằng <b>Origin Access Control (OAC)</b>.",
-      "<b>Signed URL / Signed Cookies</b> cho nội dung trả phí hoặc riêng tư.",
+      {
+        label: "Nội dung riêng tư",
+        note: "Chỉ người được ứng dụng cấp quyền mới xem được, có thời hạn.",
+        columns: ["Cách", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Signed URL", "Quyền truy cập nằm trong chính URL.", "Cho tải <b>một file</b>, hoặc client không hỗ trợ cookie.", "Mỗi file một URL."],
+          ["Signed Cookies", "Quyền truy cập nằm trong cookie, URL giữ nguyên.", "Cho xem <b>nhiều file</b>: cả khu vực thành viên, video HLS gồm nhiều đoạn.", "Không phải đổi URL hiện có."],
+          ["S3 Pre-signed URL", "URL do S3 ký, truy cập thẳng vào bucket.", "Upload/download tạm thời, không cần CDN.", "<b>Không đi qua CloudFront</b>: không có cache. Bucket chỉ cho phép CloudFront (OAC) thì dùng Signed URL/Cookies."]
+        ]
+      },
       "<b>Geo restriction</b> chặn hoặc cho phép theo quốc gia. Tích hợp WAF và Shield.",
-      "<b>Lambda@Edge / CloudFront Functions</b> xử lý request và response tại edge.",
+      {
+        label: "Chạy code tại edge",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["CloudFront Functions", "JavaScript, chạy dưới 1 mili giây, chịu được hàng triệu request/giây. Chỉ chạy ở viewer request/response.", "Sửa header, redirect, viết lại URL, kiểm tra token đơn giản.", "Rẻ hơn. Không đọc được body, không gọi tự do ra dịch vụ bên ngoài."],
+          ["Lambda@Edge", "Node.js hoặc Python, chạy lâu hơn (tính bằng giây). Chạy ở cả viewer và <b>origin</b> request/response.", "Gọi dịch vụ khác (DynamoDB, API), đọc body, đổi kích thước ảnh, chọn origin theo logic phức tạp.", "Mạnh hơn nhưng đắt và chậm hơn. Chạy được ở bước origin, tức là chỉ khi cache miss."]
+        ]
+      },
       "<b>Global Accelerator:</b> 2 <b>IP anycast tĩnh</b>, đưa traffic vào mạng AWS sớm nhất; hỗ trợ TCP/UDP; failover giữa các region rất nhanh; không cache."
     ],
     examTips: [
       "Nội dung tĩnh/động cho người dùng toàn cầu, giảm tải origin → CloudFront.",
       "Ứng dụng TCP/UDP (game, VoIP) toàn cầu hoặc cần IP tĩnh cố định cho whitelist → Global Accelerator.",
       "Video trả phí chỉ cho người dùng đăng nhập → CloudFront Signed URL/Cookies.",
-      "Chặn truy cập từ một số quốc gia → CloudFront geo restriction (hoặc WAF)."
+      "Chặn truy cập từ một số quốc gia → CloudFront geo restriction (hoặc WAF).",
+      "Cấp quyền xem nhiều file riêng tư mà không đổi URL → Signed Cookies.",
+      "Sửa header hoặc redirect cho lượng request rất lớn với chi phí thấp nhất → CloudFront Functions."
     ],
     compare: [
       ["CloudFront vs Global Accelerator", "CloudFront: HTTP, có cache. Global Accelerator: TCP/UDP, không cache, IP tĩnh, failover nhanh."]
@@ -520,10 +927,36 @@ const SERVICES = [
     priority: 2,
     summary: "Tạo, bảo vệ và quản lý API được host hoàn toàn bởi AWS; thường đi cùng Lambda.",
     keyPoints: [
-      "Loại API: REST API (nhiều tính năng), HTTP API (rẻ, nhanh), WebSocket API.",
-      "Endpoint type: Edge-optimized, Regional, Private (chỉ truy cập trong VPC).",
-      "<b>Throttling</b>, <b>usage plans + API keys</b>, <b>caching</b> response.",
-      "Xác thực: IAM, <b>Cognito User Pools</b>, Lambda authorizer.",
+      {
+        label: "Loại API",
+        columns: ["Loại", "Đặc điểm", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["REST API", "Đầy đủ tính năng: API key, usage plan, caching, WAF, biến đổi request/response, private endpoint.", "Cần quản lý API cho nhiều khách hàng, hoặc cần một trong các tính năng bên trái.", "Đắt hơn HTTP API."],
+          ["HTTP API", "Bản gọn, chủ yếu chuyển request tới Lambda hoặc HTTP backend. Có sẵn xác thực JWT.", "API đơn giản, ưu tiên chi phí thấp và độ trễ thấp.", "<b>Không có</b> API key, usage plan, caching, WAF."],
+          ["WebSocket API", "Giữ kết nối hai chiều, server chủ động gửi được cho client.", "Chat, thông báo, dashboard thời gian thực.", "REST và HTTP API chỉ trả lời khi client hỏi."]
+        ]
+      },
+      {
+        label: "Endpoint type",
+        columns: ["Loại", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Edge-optimized", "Request vào edge location gần nhất rồi đi qua mạng AWS tới region.", "Người dùng ở khắp thế giới.", "Mặc định của REST API. API vẫn chỉ nằm ở một region, và không cache tại edge."],
+          ["Regional", "Request đi thẳng tới region.", "Người dùng cùng region, hoặc muốn tự đặt CloudFront phía trước.", "Tự quản lý được CloudFront (cache, WAF)."],
+          ["Private", "Chỉ gọi được từ trong VPC, qua Interface VPC Endpoint.", "API nội bộ.", "Không truy cập được từ internet."]
+        ]
+      },
+      "<b>Throttling:</b> giới hạn số request mỗi giây để bảo vệ backend. Vượt mức thì trả lỗi 429.",
+      "<b>Usage plans + API keys:</b> đặt giới hạn tốc độ và hạn mức riêng cho từng khách hàng. API key chỉ để nhận diện khách hàng, <b>không phải cơ chế xác thực</b>.",
+      "<b>Caching:</b> lưu response trong một khoảng thời gian (mặc định 300 giây) để đỡ gọi backend. Có phí theo dung lượng cache.",
+      {
+        label: "Xác thực",
+        columns: ["Cách", "Cách hoạt động", "Dùng khi"],
+        rows: [
+          ["IAM", "Client ký request bằng credential AWS.", "Dịch vụ hoặc account AWS gọi lẫn nhau."],
+          ["Cognito User Pools", "Client gửi JWT nhận được sau khi đăng nhập Cognito.", "Người dùng của ứng dụng web/mobile."],
+          ["Lambda authorizer", "Lambda của bạn tự kiểm tra token hoặc header.", "Đã có hệ thống đăng nhập riêng, hoặc logic phân quyền đặc biệt."]
+        ]
+      },
       "Tích hợp trực tiếp với Lambda, HTTP backend, và các dịch vụ AWS (ví dụ ghi vào SQS, Kinesis).",
       "Timeout tích hợp mặc định 29 giây (hiện nay: REST API loại Regional/Private có thể xin tăng quá 29 giây)."
     ],
@@ -531,9 +964,15 @@ const SERVICES = [
       "API serverless → API Gateway + Lambda.",
       "Giới hạn số request cho từng khách hàng → Usage plans + API keys.",
       "Giảm tải backend cho request lặp lại → bật caching ở API Gateway.",
-      "Xác thực người dùng ứng dụng mobile → Cognito User Pools authorizer."
+      "Xác thực người dùng ứng dụng mobile → Cognito User Pools authorizer.",
+      "API đơn giản gọi Lambda, cần chi phí thấp nhất → HTTP API.",
+      "Ứng dụng chat hoặc cập nhật thời gian thực hai chiều → WebSocket API.",
+      "API chỉ cho phép gọi từ trong VPC → Private endpoint."
     ],
-    compare: []
+    compare: [
+      ["ALB", "Cũng gọi được Lambda và routing theo path, nhưng không có API key, hạn mức theo khách hàng hay caching."],
+      ["AppSync", "API kiểu GraphQL: client tự chọn trường dữ liệu cần lấy, có sẵn cập nhật thời gian thực."]
+    ]
   },
 
   // ───────────── SECURITY ─────────────
@@ -575,7 +1014,17 @@ const SERVICES = [
     priority: 3,
     summary: "Quản lý khóa mã hóa, secret và chứng chỉ SSL/TLS.",
     keyPoints: [
-      "<b>KMS:</b> AWS managed key, <b>Customer managed key</b> (tự kiểm soát key policy, bật rotation tự động), AWS owned key. Mọi lần dùng key được ghi lại trong CloudTrail.",
+      "<b>KMS:</b> tạo và quản lý key mã hóa, tích hợp với hầu hết dịch vụ AWS. Key không rời khỏi KMS ở dạng chưa mã hóa; ứng dụng gọi API để mã hóa/giải mã.",
+      {
+        label: "Loại KMS key",
+        note: "Điểm khác nhau chính: bạn kiểm soát được bao nhiêu.",
+        columns: ["Loại", "Ai quản lý", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["Customer managed key", "Bạn tạo và toàn quyền: key policy, bật/tắt, xóa, rotation (tùy chọn, mặc định mỗi năm).", "Cần tự phân quyền, chia sẻ cho account khác, kiểm soát rotation.", "Có phí hằng tháng cho mỗi key. Dùng key được ghi vào CloudTrail."],
+          ["AWS managed key", "Dịch vụ AWS tạo trong account của bạn (tên dạng aws/s3, aws/ebs). Tự rotation mỗi năm.", "Muốn mã hóa bằng KMS và xem được log, không cần tự quản lý.", "Không sửa được key policy nên <b>không chia sẻ cross-account</b>. Không phí hằng tháng, vẫn ghi vào CloudTrail."],
+          ["AWS owned key", "AWS sở hữu, dùng chung cho nhiều khách hàng, không nằm trong account của bạn.", "Chỉ cần dữ liệu được mã hóa, không có yêu cầu về key.", "Miễn phí, nhưng <b>không xem và không audit được</b> trong CloudTrail."]
+        ]
+      },
       "<b>Envelope encryption:</b> KMS mã hóa data key; data key mã hóa dữ liệu (cho dữ liệu lớn hơn 4 KB).",
       "<b>Multi-Region Keys:</b> cùng key material ở nhiều region.",
       "KMS key gắn với một region; copy snapshot mã hóa sang region khác thì phải mã hóa lại bằng key ở region đích.",
@@ -589,14 +1038,15 @@ const SERVICES = [
       "Lưu config đơn giản, rẻ → Parameter Store.",
       "Yêu cầu tuân thủ: key do khách hàng kiểm soát hoàn toàn, single-tenant HSM → CloudHSM.",
       "Cần audit ai đã dùng key → KMS customer managed key + CloudTrail.",
-      "HTTPS cho ALB với chứng chỉ tự gia hạn → ACM."
+      "HTTPS cho ALB với chứng chỉ tự gia hạn → ACM.",
+      "Chia sẻ snapshot mã hóa cho account khác → mã hóa bằng customer managed key và cấp quyền trong key policy."
     ],
     compare: []
   },
   {
     id: "security-services",
     name: "WAF, Shield, GuardDuty...",
-    fullName: "AWS WAF / Shield / GuardDuty / Inspector / Macie / Security Hub / Detective / Firewall Manager",
+    fullName: "AWS WAF / Shield / GuardDuty / Inspector / Macie / Security Hub / Detective / Network Firewall / Firewall Manager",
     category: "Security",
     priority: 3,
     summary: "Nhóm dịch vụ bảo vệ và phát hiện mối đe dọa. Đề hay hỏi \"dùng dịch vụ nào\" nên cần nhớ rõ chức năng của từng cái.",
@@ -608,7 +1058,19 @@ const SERVICES = [
       "<b>Macie:</b> phát hiện dữ liệu nhạy cảm (PII) trong S3.",
       "<b>Security Hub:</b> tổng hợp findings từ nhiều dịch vụ bảo mật, kiểm tra theo chuẩn.",
       "<b>Detective:</b> điều tra, phân tích nguyên nhân gốc của sự cố bảo mật.",
-      "<b>Firewall Manager:</b> quản lý tập trung rule WAF, Shield, Security Group trên nhiều account."
+      "<b>Network Firewall:</b> firewall được quản lý, bảo vệ <b>cả VPC</b>. Kiểm tra traffic ra vào từ tầng 3 đến tầng 7, lọc theo tên miền, có chức năng phát hiện và ngăn xâm nhập (IPS).",
+      {
+        label: "Chọn lớp firewall",
+        columns: ["Lớp", "Bảo vệ ở đâu", "Làm được gì"],
+        rows: [
+          ["Security Group", "Instance/ENI", "Chỉ cho phép theo IP, port, hoặc Security Group khác. Stateful."],
+          ["NACL", "Subnet", "Cho phép hoặc chặn theo IP, port. Stateless."],
+          ["WAF", "ALB, CloudFront, API Gateway...", "Lọc nội dung <b>HTTP</b>: SQL injection, XSS."],
+          ["Network Firewall", "Cả VPC", "Lọc mọi giao thức, theo tên miền, có IPS."],
+          ["GWLB", "Đường đi của traffic", "Đưa traffic qua firewall của <b>bên thứ ba</b>."]
+        ]
+      },
+      "<b>Firewall Manager:</b> quản lý tập trung rule WAF, Shield, Security Group, Network Firewall trên nhiều account."
     ],
     examTips: [
       "Chặn SQL injection, XSS → WAF.",
@@ -617,7 +1079,8 @@ const SERVICES = [
       "Tìm thông tin thẻ tín dụng hoặc PII trong S3 → Macie.",
       "Phát hiện hoạt động bất thường trong account → GuardDuty.",
       "Quét lỗ hổng phần mềm trên EC2 → Inspector.",
-      "Áp rule WAF thống nhất cho mọi account trong Organization → Firewall Manager."
+      "Áp rule WAF thống nhất cho mọi account trong Organization → Firewall Manager.",
+      "Chỉ cho instance trong VPC truy cập ra một số tên miền nhất định → Network Firewall."
     ],
     compare: []
   },
@@ -668,6 +1131,7 @@ const SERVICES = [
       "Scale worker theo độ dài hàng đợi → ASG Target Tracking theo backlog per instance (ApproximateNumberOfMessagesVisible / số instance)."
     ],
     compare: [
+      ["Amazon MQ", "Giữ nguyên giao thức cũ (JMS, AMQP, MQTT) khi chuyển ứng dụng có sẵn. SQS cho ứng dụng mới."],
       ["SNS", "Pub/sub đẩy (push) tới nhiều subscriber, không lưu message."],
       ["Kinesis", "Stream dữ liệu real-time, nhiều consumer đọc lại được, giữ thứ tự theo shard."]
     ]
@@ -729,14 +1193,49 @@ const SERVICES = [
     summary: "Điều phối workflow nhiều bước (state machine) trên nhiều dịch vụ AWS.",
     keyPoints: [
       "Định nghĩa workflow bằng Amazon States Language; hỗ trợ nhánh logic, chạy song song, retry, catch lỗi, chờ.",
-      "<b>Standard workflow</b> (chạy tới 1 năm) và <b>Express workflow</b> (khối lượng lớn, ngắn hạn).",
-      "Hỗ trợ bước chờ người duyệt (callback task token)."
+      {
+        label: "Loại workflow",
+        note: "Phải chọn khi tạo, sau đó không đổi được.",
+        columns: ["Tiêu chí", "Standard", "Express"],
+        rows: [
+          ["Thời gian chạy tối đa", "1 năm", "5 phút"],
+          ["Đảm bảo thực thi", "<b>Exactly-once</b>: mỗi bước chạy đúng một lần (trừ khi bạn cấu hình retry).", "<b>At-least-once</b> (bất đồng bộ): có thể chạy lặp, nên các bước phải idempotent, tức là chạy lại vẫn ra cùng kết quả. Bản đồng bộ là at-most-once."],
+          ["Cách tính giá", "Theo số lần chuyển bước (state transition).", "Theo số lần chạy, thời gian chạy và bộ nhớ."],
+          ["Chờ callback / người duyệt", "Có", "Không"],
+          ["Dùng khi", "Quy trình dài, không được chạy lặp: thanh toán, xử lý đơn hàng, phê duyệt.", "Khối lượng rất lớn và ngắn: dữ liệu IoT, xử lý stream, backend API."]
+        ]
+      },
+      "<b>Chờ người duyệt:</b> workflow dừng và phát ra một <b>task token</b>; khi người duyệt đồng ý, hệ thống gửi token trở lại để chạy tiếp. Chỉ có ở Standard."
     ],
     examTips: [
       "Điều phối nhiều Lambda theo thứ tự, có xử lý lỗi → Step Functions.",
-      "Quy trình cần bước phê duyệt thủ công → Step Functions."
+      "Quy trình cần bước phê duyệt thủ công → Step Functions.",
+      "Workflow ngắn dưới 5 phút, số lượng rất lớn, chạy lặp cũng không sao → Express workflow.",
+      "Workflow thanh toán không được chạy trùng → Standard workflow."
     ],
     compare: []
+  },
+  {
+    id: "amazon-mq",
+    name: "Amazon MQ",
+    fullName: "Amazon MQ (ActiveMQ / RabbitMQ)",
+    category: "Integration",
+    priority: 1,
+    summary: "Message broker ActiveMQ và RabbitMQ được quản lý. Dùng khi chuyển ứng dụng có sẵn lên AWS mà không muốn viết lại phần messaging.",
+    keyPoints: [
+      "<b>Vai trò:</b> giữ nguyên giao thức ứng dụng đang dùng (JMS, AMQP, MQTT, STOMP, OpenWire), nên thường chỉ cần đổi địa chỉ kết nối.",
+      "<b>Cả queue lẫn topic:</b> một broker làm được cả hai việc, tương đương SQS và SNS.",
+      "<b>High availability:</b> ActiveMQ chạy cặp active/standby ở 2 AZ; RabbitMQ chạy cluster nhiều node trên nhiều AZ. Bản single-instance không có HA.",
+      "<b>Hạn chế:</b> chạy trên broker có kích thước cố định, phải chọn instance type và trả tiền theo giờ, không scale gần như vô hạn như SQS/SNS."
+    ],
+    examTips: [
+      "Chuyển ứng dụng đang dùng RabbitMQ, ActiveMQ hoặc JMS lên AWS mà không sửa code → Amazon MQ.",
+      "Ứng dụng mới, cần hàng đợi ít vận hành, scale lớn → SQS / SNS, không phải Amazon MQ."
+    ],
+    compare: [
+      ["SQS / SNS", "Serverless, scale gần như không giới hạn, nhưng dùng API riêng của AWS nên ứng dụng cũ phải sửa code."],
+      ["Amazon MSK", "Apache Kafka được quản lý, cho luồng dữ liệu lớn và đọc lại được. Đề nhắc Kafka thì chọn MSK."]
+    ]
   },
 
   // ───────────── MONITORING & MANAGEMENT ─────────────
@@ -786,6 +1285,72 @@ const SERVICES = [
     compare: []
   },
 
+  // ───────────── MIGRATION ─────────────
+  {
+    id: "migration",
+    name: "DMS, MGN & Migration",
+    fullName: "AWS Database Migration Service / Application Migration Service / Application Discovery Service",
+    category: "Migration",
+    priority: 2,
+    summary: "Chuyển database và máy chủ từ on-premises hoặc cloud khác lên AWS với thời gian ngừng ngắn. Chuyển file thì xem mục Storage Gateway, DataSync & Snow.",
+    keyPoints: [
+      {
+        label: "Chọn công cụ",
+        note: "Hỏi trước: đang chuyển cái gì?",
+        columns: ["Cần chuyển", "Dùng"],
+        rows: [
+          ["Database", "DMS (khác engine thì thêm SCT hoặc DMS Schema Conversion)"],
+          ["Cả máy chủ (VM, máy vật lý)", "MGN"],
+          ["File, NAS", "DataSync, hoặc chuyển vật lý nếu mạng quá chậm"],
+          ["Chưa biết có những máy chủ nào", "Application Discovery Service"]
+        ]
+      },
+      "<b>DMS:</b> sao chép dữ liệu từ database nguồn sang đích trong khi <b>nguồn vẫn hoạt động</b>. Nguồn và đích có thể là on-premises, EC2, RDS; đích còn có thể là S3, Redshift, DynamoDB...",
+      {
+        label: "Kiểu migration của DMS",
+        columns: ["Kiểu", "Cách hoạt động", "Dùng khi"],
+        rows: [
+          ["Full load", "Chép toàn bộ dữ liệu hiện có một lần.", "Chấp nhận ngừng hệ thống trong lúc chép."],
+          ["Full load + CDC", "Chép dữ liệu hiện có, rồi tiếp tục đồng bộ các thay đổi mới (CDC: change data capture).", "Cần <b>downtime tối thiểu</b>: đợi hai bên khớp nhau rồi chuyển ứng dụng sang."],
+          ["CDC only", "Chỉ đồng bộ thay đổi.", "Đã chép dữ liệu ban đầu bằng công cụ khác, hoặc cần đồng bộ liên tục."]
+        ]
+      },
+      {
+        label: "Cùng hay khác engine",
+        columns: ["Kiểu", "Ví dụ", "Cần gì"],
+        rows: [
+          ["Homogeneous (cùng engine)", "MySQL sang RDS MySQL", "Chỉ cần DMS hoặc công cụ có sẵn của database."],
+          ["Heterogeneous (khác engine)", "Oracle sang Aurora PostgreSQL", "Chuyển đổi schema và stored procedure trước bằng <b>SCT</b> hoặc <b>DMS Schema Conversion</b>, sau đó DMS chuyển dữ liệu."]
+        ]
+      },
+      "<b>MGN (Application Migration Service):</b> chuyển nguyên máy chủ sang EC2 (lift-and-shift). Cài agent lên máy nguồn, dữ liệu ổ đĩa được sao chép liên tục, chạy thử rồi mới chuyển hẳn (cutover) trong thời gian ngắn. Hiện nay: đổi tên thành AWS Transform MGN từ 06/2026, tính năng giữ nguyên.",
+      "<b>Application Discovery Service:</b> thu thập thông tin máy chủ on-premises (cấu hình, mức sử dụng, kết nối giữa các máy) để lập kế hoạch. Có kiểu agentless cho VMware và kiểu cài agent để lấy chi tiết hơn. Hiện nay: không nhận khách mới từ 07/11/2025, thay bằng AWS Transform.",
+      {
+        label: "Chiến lược migration (7 R)",
+        columns: ["Chiến lược", "Nghĩa là", "Ví dụ"],
+        rows: [
+          ["Rehost", "Chuyển nguyên trạng, không sửa.", "VM sang EC2 bằng MGN."],
+          ["Replatform", "Đổi một phần sang dịch vụ managed, code gần như giữ nguyên.", "MySQL tự cài sang RDS."],
+          ["Refactor", "Viết lại theo kiểu cloud-native.", "Ứng dụng nguyên khối sang Lambda và DynamoDB."],
+          ["Repurchase", "Bỏ phần mềm cũ, mua SaaS.", "CRM tự cài sang Salesforce."],
+          ["Relocate", "Chuyển cả nền tảng ảo hóa, không đổi ứng dụng.", "Cụm VMware sang môi trường VMware trên AWS."],
+          ["Retain", "Giữ lại, chưa chuyển.", "Hệ thống còn vướng quy định."],
+          ["Retire", "Tắt hẳn vì không còn dùng.", "Ứng dụng không ai dùng."]
+        ]
+      }
+    ],
+    examTips: [
+      "Chuyển database lên AWS với downtime tối thiểu → DMS full load + CDC.",
+      "Chuyển Oracle sang Aurora PostgreSQL → SCT (hoặc DMS Schema Conversion) kết hợp DMS.",
+      "Chuyển hàng trăm VM lên EC2 mà không sửa ứng dụng → Application Migration Service (MGN).",
+      "Đồng bộ liên tục từ database on-premises sang AWS → DMS với CDC."
+    ],
+    compare: [
+      ["DataSync", "Chuyển file và object, không hiểu dữ liệu bên trong database."],
+      ["Elastic Disaster Recovery (DRS)", "Cũng sao chép máy chủ liên tục, nhưng để dự phòng sự cố lâu dài. MGN để chuyển một lần."]
+    ]
+  },
+
   // ───────────── KHÁI NIỆM ─────────────
   {
     id: "global-infra",
@@ -798,6 +1363,16 @@ const SERVICES = [
       "<b>Region:</b> khu vực địa lý, gồm nhiều AZ. Chọn region theo yêu cầu pháp lý, độ trễ, dịch vụ có sẵn và giá.",
       "<b>Availability Zone:</b> một hoặc nhiều data center độc lập trong region, kết nối độ trễ thấp.",
       "<b>Edge Location:</b> dùng cho CloudFront, Route 53, Global Accelerator.",
+      {
+        label: "Đưa AWS tới gần hơn",
+        note: "Dùng khi region gần nhất vẫn quá xa hoặc dữ liệu phải nằm tại chỗ.",
+        columns: ["Loại", "Là gì", "Dùng khi", "Từ khóa trong đề"],
+        rows: [
+          ["Local Zones", "Phần mở rộng của region, đặt gần thành phố lớn. Chạy được EC2, EBS và một số dịch vụ.", "Người dùng ở một thành phố cần độ trễ vài mili giây: game, dựng video.", "single-digit millisecond latency, metro area"],
+          ["Wavelength", "Hạ tầng AWS đặt trong mạng <b>5G</b> của nhà mạng.", "Ứng dụng di động cần độ trễ cực thấp: AR/VR, xe tự lái.", "5G, mobile edge"],
+          ["Outposts", "Tủ máy chủ AWS đặt <b>tại data center của bạn</b>, dùng cùng API với AWS.", "Dữ liệu bắt buộc ở tại chỗ, hoặc cần độ trễ thấp tới hệ thống on-premises.", "on-premises, data residency"]
+        ]
+      },
       "<b>High Availability:</b> chạy trên nhiều AZ (ELB + ASG nhiều AZ, RDS Multi-AZ).",
       "<b>Scaling:</b> vertical (instance to hơn) và horizontal (thêm instance).",
       "<b>Stateless application:</b> đưa session ra ElastiCache hoặc DynamoDB để scale ngang dễ dàng.",
@@ -806,7 +1381,10 @@ const SERVICES = [
     examTips: [
       "Yêu cầu \"highly available\" → triển khai trên ít nhất 2 AZ.",
       "Dữ liệu không được rời khỏi quốc gia → chọn region phù hợp (có thể dùng SCP chặn region khác).",
-      "Câu hỏi \"LEAST operational overhead\" → ưu tiên dịch vụ managed hoặc serverless."
+      "Câu hỏi \"LEAST operational overhead\" → ưu tiên dịch vụ managed hoặc serverless.",
+      "Chạy dịch vụ AWS nhưng dữ liệu phải nằm trong data center của công ty → Outposts.",
+      "Ứng dụng di động cần độ trễ cực thấp qua mạng 5G → Wavelength.",
+      "Người dùng tại một thành phố xa region cần độ trễ vài mili giây → Local Zones."
     ],
     compare: []
   },
@@ -1043,6 +1621,15 @@ const PATTERNS = [
     flow: ["NAS / file server on-premises", "DataSync (online) hoặc Snowball (offline)|hybrid-storage", "S3 / EFS / FSx|efs-fsx"],
     desc: "Mạng đủ nhanh thì dùng DataSync (có lịch, giữ metadata). Dữ liệu cỡ trăm TB trở lên hoặc mạng yếu thì dùng Snowball (hiện nay: từ 07/11/2025 Snowball Edge chỉ còn cho khách hàng cũ; khách mới dùng AWS Data Transfer Terminal để chuyển vật lý). Ứng dụng vẫn cần truy cập dạng NFS/SMB từ on-premises thì dùng Storage Gateway.",
     when: "Migration dữ liệu lớn; chọn theo băng thông và thời hạn."
+  },
+  {
+    id: "db-migration",
+    group: "Mạng & Hybrid",
+    title: "Di chuyển database với downtime tối thiểu",
+    flow: ["Oracle on-premises", "SCT (đổi schema)|migration", "DMS full load + CDC|migration", "Aurora PostgreSQL|aurora"],
+    desc: "SCT chuyển đổi schema và stored procedure, DMS chép dữ liệu rồi đồng bộ thay đổi liên tục trong khi database cũ vẫn chạy. Khi hai bên khớp nhau thì chuyển ứng dụng sang database mới. Cùng engine (MySQL sang RDS MySQL) thì không cần SCT.",
+    when: "Đề nhắc tới migrate database, đổi engine, \"minimal downtime\".",
+    services: ["rds"]
   },
 
   // ── HA & DR ──

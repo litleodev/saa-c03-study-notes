@@ -1121,6 +1121,7 @@ const SERVICES = [
       "<b>Dead Letter Queue (DLQ):</b> chứa message xử lý thất bại nhiều lần.",
       "<b>Long polling</b> giảm số lần gọi API rỗng và giảm chi phí.",
       "<b>Delay queue</b> trì hoãn việc giao message.",
+      "<b>Temporary queues:</b> hàng đợi tạm cho mô hình <b>request-response</b>, tạo qua Temporary Queue Client (thư viện Java); nhiều virtual queue dùng chung một queue thật nên ít gọi API, giảm chi phí.",
       "Consumer (EC2/ASG/Lambda) kéo message về (pull)."
     ],
     examTips: [
@@ -1128,6 +1129,7 @@ const SERVICES = [
       "Đơn hàng phải được xử lý đúng thứ tự, không trùng → SQS FIFO.",
       "Message xử lý lỗi liên tục → DLQ.",
       "Message bị xử lý 2 lần do xử lý lâu → tăng visibility timeout.",
+      "Request-response qua SQS, cần tiết kiệm chi phí và ít công phát triển → temporary queues (Temporary Queue Client).",
       "Scale worker theo độ dài hàng đợi → ASG Target Tracking theo backlog per instance (ApproximateNumberOfMessagesVisible / số instance)."
     ],
     compare: [

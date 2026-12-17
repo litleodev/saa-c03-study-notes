@@ -412,6 +412,14 @@ const SERVICES = [
           ["Bursting", "Throughput tăng theo dung lượng đang lưu, tích credit để burst.", "Dung lượng lớn, tải vừa phải.", "File system ít dữ liệu dễ cạn credit và bị chậm. Khi đó đổi sang Elastic hoặc Provisioned."]
         ]
       },
+      {
+        label: "EFS performance mode",
+        columns: ["Chế độ", "Cách hoạt động", "Dùng khi", "Phân biệt"],
+        rows: [
+          ["General Purpose", "Mặc định, latency thấp nhất cho mỗi thao tác file.", "Web server, CMS, home directory, ứng dụng nhạy với độ trễ.", "AWS khuyên dùng cho hầu hết workload, nhất là khi kết hợp Elastic throughput."],
+          ["Max I/O", "Tổng throughput và IOPS cao hơn, chịu được hàng nghìn client truy cập song song, đổi lại latency cao hơn.", "Big data, media processing, xử lý song song quy mô lớn.", "Là lựa chọn legacy. Không dùng được với One Zone hay Elastic throughput."]
+        ]
+      },
       "<b>EFS storage class:</b> Standard (hay dùng), Infrequent Access (ít dùng), Archive (hiếm khi dùng). Lifecycle policy tự chuyển file theo số ngày không truy cập. Hai lớp sau lưu rẻ hơn nhưng tính phí khi đọc.",
       "<b>FSx for Windows File Server:</b> giao thức SMB, tích hợp Active Directory, hỗ trợ NTFS, có Multi-AZ.",
       "<b>FSx for Lustre:</b> file system hiệu năng cao cho HPC và ML, tích hợp trực tiếp với S3.",
@@ -423,6 +431,7 @@ const SERVICES = [
       "Ứng dụng Windows cần file share SMB và Active Directory → FSx for Windows File Server.",
       "HPC hoặc ML training cần throughput rất cao, dữ liệu gốc trên S3 → FSx for Lustre.",
       "EFS lưu ít dữ liệu nhưng cần throughput cao → Elastic hoặc Provisioned throughput.",
+      "Big data hoặc xử lý song song quy mô lớn trên EFS → Max I/O performance mode. Cần latency thấp → General Purpose. Lưu ý: Bursting và Provisioned là throughput mode, không phải performance mode.",
       "Giảm chi phí EFS khi phần lớn file ít được truy cập → lifecycle policy sang Infrequent Access."
     ],
     compare: [
@@ -482,7 +491,7 @@ const SERVICES = [
         rows: [
           ["Multi-AZ DB instance", "1 standby ở AZ khác, sao chép <b>đồng bộ</b>. Lỗi thì tự failover bằng cách đổi DNS, endpoint giữ nguyên, thường mất 1–2 phút.", "High availability cho mọi engine.", "Standby <b>không phục vụ đọc</b>."],
           ["Multi-AZ DB cluster", "1 writer và <b>2 standby đọc được</b> ở 3 AZ, sao chép bán đồng bộ. Failover thường dưới 35 giây.", "Cần vừa HA, vừa failover nhanh, vừa thêm khả năng đọc.", "Chỉ cho MySQL và PostgreSQL."],
-          ["Read Replica", "Bản sao <b>bất đồng bộ</b>, có endpoint riêng, đặt được ở region khác.", "Tách truy vấn đọc, báo cáo; DR sang region khác.", "Không tự failover, phải promote thủ công. Dữ liệu có thể trễ. Ứng dụng phải tự trỏ truy vấn đọc tới replica."]
+          ["Read Replica", "Bản sao <b>bất đồng bộ</b>, có endpoint riêng, đặt được ở region khác.", "Tách truy vấn đọc, báo cáo; DR sang region khác.", "Không tự failover, phải promote thủ công. Dữ liệu có thể trễ. Ứng dụng phải tự trỏ truy vấn đọc tới replica. Phí data transfer: <b>cùng region thì miễn phí</b> (kể cả cùng AZ hay khác AZ), <b>khác region thì mất phí</b>."]
         ]
       },
       "<b>Automated backup:</b> giữ 1–35 ngày, hỗ trợ point-in-time restore. Manual snapshot giữ tới khi tự xóa.",
@@ -496,6 +505,7 @@ const SERVICES = [
       "Cần chịu lỗi AZ, tự failover → Multi-AZ.",
       "DB quá tải do nhiều truy vấn đọc (báo cáo) → Read Replica.",
       "DR sang region khác → Cross-Region Read Replica (hoặc Aurora Global Database).",
+      "Phí data transfer khi replicate: trong cùng region (Read Replica hay Multi-AZ) thì <b>miễn phí</b>; sang region khác thì <b>mất phí</b>.",
       "Mã hóa DB đang chạy chưa mã hóa → snapshot → copy mã hóa → restore.",
       "Cần quyền truy cập hệ điều hành của DB → RDS Custom hoặc tự cài trên EC2.",
       "MySQL/PostgreSQL cần failover nhanh và standby phục vụ được truy vấn đọc → Multi-AZ DB cluster."
@@ -730,6 +740,18 @@ const SERVICES = [
       "<b>VPC Endpoints:</b> Gateway Endpoint (chỉ S3 và DynamoDB, miễn phí, thêm vào route table) · Interface Endpoint (PrivateLink, tạo ENI, dùng cho hầu hết dịch vụ, có phí).",
       "<b>VPC Peering:</b> nối 2 VPC, <b>không bắc cầu</b> (non-transitive), CIDR không được trùng.",
       "<b>Transit Gateway:</b> hub kết nối nhiều VPC và on-premises, có bắc cầu.",
+      "<b>VPC Sharing (qua RAM):</b> account sở hữu VPC chia sẻ subnet cho các account khác trong cùng AWS Organizations. Các account đó chạy EC2, RDS... ngay trong subnet được chia sẻ, nên giao tiếp nội bộ VPC mà không cần peering hay Transit Gateway. <b>Không tốn phí chia sẻ</b>, chỉ dùng được trong <b>cùng Region</b>. Account được chia sẻ không sửa được VPC, subnet, route table.",
+      {
+        label: "Nối mạng riêng giữa nhiều VPC/account: so sánh chi phí",
+        columns: ["Cách", "Phí", "Đặc điểm", "Dùng khi"],
+        rows: [
+          ["VPC Sharing (RAM)", "<b>Không có phí chia sẻ</b>. Traffic trong cùng AZ miễn phí", "Một VPC chung, chỉ trong cùng Region", "Nhiều account cùng Organizations, cùng Region, <b>rẻ nhất</b>"],
+          ["VPC Peering", "Không có phí theo giờ, chỉ tính phí data đi qua AZ khác", "Không bắc cầu, cần n(n-1)/2 kết nối", "Ít VPC, kể cả khác Region hoặc khác Organizations"],
+          ["Transit Gateway", "Phí theo giờ cho mỗi attachment + phí mỗi GB xử lý", "Hub, có bắc cầu, nối được on-premises", "Nhiều VPC, nhiều Region, hybrid, ít công quản lý"],
+          ["PrivateLink", "Phí theo giờ cho mỗi endpoint + phí mỗi GB", "Chỉ mở <b>một service</b>, không nối cả mạng", "Cung cấp service cho VPC hoặc account khác"]
+        ]
+      },
+      "<b>DNS attributes của VPC:</b> <b>enableDnsSupport</b> (DNS resolution, dùng Amazon-provided DNS / Route 53 Resolver) và <b>enableDnsHostnames</b> (gán DNS hostname cho instance có public IP). Muốn dùng <b>private hosted zone</b> hoặc private DNS của Interface Endpoint thì phải bật <b>cả hai</b>.",
       "<b>VPC Flow Logs:</b> ghi log traffic IP để gửi tới CloudWatch Logs hoặc S3.",
       "<b>Bastion host</b> hoặc tốt hơn là <b>SSM Session Manager</b> để truy cập instance private."
     ],
@@ -738,12 +760,15 @@ const SERVICES = [
       "Instance private cần tải bản cập nhật từ internet → NAT Gateway.",
       "Truy cập S3/DynamoDB từ private subnet không qua internet, rẻ nhất → Gateway Endpoint.",
       "Kết nối hàng chục VPC với nhau và với on-premises → Transit Gateway.",
+      "Nhiều account trong AWS Organizations, cùng Region, cần EC2 giao tiếp private với chi phí <b>rẻ nhất</b> → VPC Sharing qua RAM (không phải Transit Gateway).",
       "Chia sẻ một service cho VPC khác mà không mở toàn bộ mạng → PrivateLink (NLB + Interface Endpoint).",
-      "SSH vào EC2 private mà không mở port 22 → SSM Session Manager."
+      "SSH vào EC2 private mà không mở port 22 → SSM Session Manager.",
+      "Đề hỏi \"VPC options\" để private hosted zone hoạt động → bật <b>DNS hostnames</b> + <b>DNS resolution</b>."
     ],
     compare: [
       ["Security Group vs NACL", "SG: stateful, mức instance, chỉ Allow. NACL: stateless, mức subnet, Allow + Deny."],
-      ["NAT Gateway vs NAT Instance", "NAT Gateway được quản lý, tự scale, HA trong AZ. NAT Instance tự quản lý (cách cũ)."]
+      ["NAT Gateway vs NAT Instance", "NAT Gateway được quản lý, tự scale, HA trong AZ. NAT Instance tự quản lý (cách cũ)."],
+      ["VPC Sharing vs Transit Gateway", "VPC Sharing: một VPC chung, không tốn phí, chỉ cùng Region và cùng Organizations. Transit Gateway: nối nhiều VPC riêng biệt, có bắc cầu, nối được on-premises, nhưng tính phí theo giờ và theo GB."]
     ]
   },
   {
@@ -860,8 +885,24 @@ const SERVICES = [
         ]
       },
       "<b>Health checks</b> kết hợp với Failover routing; có thể theo dõi CloudWatch alarm.",
-      "Public hosted zone và Private hosted zone (trong VPC).",
-      "<b>Route 53 Resolver endpoints</b> phân giải DNS hybrid giữa on-premises và VPC."
+      {
+        label: "Public hosted zone vs Private hosted zone",
+        note: "Hỏi: ai cần phân giải tên này, người dùng Internet hay chỉ tài nguyên trong VPC?",
+        columns: ["Tiêu chí", "Public hosted zone", "Private hosted zone"],
+        rows: [
+          ["Ai phân giải được", "Mọi người trên <b>Internet</b>", "Chỉ tài nguyên trong các <b>VPC đã associate</b> với zone"],
+          ["Dùng để", "Domain công khai: www.example.com → ALB/CloudFront", "Tên nội bộ: db.internal.example.com → IP private của RDS/EC2"],
+          ["Domain", "Phải sở hữu domain, trỏ NS record của registrar về Route 53", "Không cần đăng ký, đặt tên tùy ý (corp.local)"],
+          ["Query đi qua", "DNS công cộng, delegation bằng NS record", "<b>Route 53 Resolver</b> trong VPC (địa chỉ VPC CIDR +2 hoặc 169.254.169.253)"],
+          ["Điều kiện VPC", "Không có", "VPC phải bật <b>enableDnsSupport</b> (DNS resolution) <b>và</b> <b>enableDnsHostnames</b> (DNS hostnames)"],
+          ["Từ on-premises", "Có sẵn qua Internet", "Cần <b>Resolver Inbound Endpoint</b>"],
+          ["Cross-account", "Không áp dụng", "Associate được với VPC ở account khác (CLI/API, cần authorization từ account sở hữu zone)"]
+        ]
+      },
+      "<b>Split-view DNS:</b> tạo cả public và private hosted zone cho <b>cùng một domain</b>. Query từ trong VPC dùng private zone, từ Internet dùng public zone. Trùng namespace là <b>hợp lệ</b>, không phải lỗi.",
+      "NS và SOA record được Route 53 <b>tạo tự động</b> khi tạo hosted zone. Với private hosted zone, NS record không ảnh hưởng tới việc phân giải.",
+      "<b>Route 53 Resolver endpoints</b> phân giải DNS hybrid giữa on-premises và VPC: <b>Inbound</b> (on-prem → hỏi DNS của VPC) · <b>Outbound</b> + <b>Resolver rule</b> (VPC → chuyển query về DNS on-prem).",
+      "Nếu một <b>Resolver forwarding rule</b> và một private hosted zone cùng một domain, <b>Resolver rule được ưu tiên</b>: query bị chuyển về on-premises thay vì dùng private zone."
     ],
     examTips: [
       "Trỏ domain gốc (example.com) tới ALB → Alias record.",
@@ -870,9 +911,13 @@ const SERVICES = [
       "Người dùng toàn cầu tới region có độ trễ thấp nhất → Latency-based.",
       "DR active-passive → Failover routing + health check.",
       "Chuyển bớt người dùng từ region này sang region lân cận bằng cách chỉnh vùng phục vụ → Geoproximity với bias.",
-      "Trả về nhiều IP và tự loại IP bị lỗi mà không dùng ELB → Multivalue answer."
+      "Trả về nhiều IP và tự loại IP bị lỗi mà không dùng ELB → Multivalue answer.",
+      "Private hosted zone đã associate với VPC nhưng DNS query không resolve → bật <b>enableDnsHostnames</b> + <b>enableDnsSupport</b> trên VPC.",
+      "Cùng domain, người trong VPC nhận IP private, người ngoài Internet nhận IP public → <b>split-view DNS</b> (public + private hosted zone cùng tên).",
+      "Server on-premises cần phân giải tên trong private hosted zone → <b>Resolver Inbound Endpoint</b>. Ngược lại, EC2 cần phân giải tên on-prem → <b>Outbound Endpoint + Resolver rule</b>."
     ],
     compare: [
+      ["Public vs Private hosted zone", "Public: phân giải từ Internet, cần sở hữu domain. Private: chỉ trong VPC đã associate, cần bật DNS hostnames + DNS resolution trên VPC."],
       ["Global Accelerator", "Failover nhanh hơn vì không phụ thuộc cache DNS (TTL)."]
     ]
   },
@@ -1046,7 +1091,7 @@ const SERVICES = [
   {
     id: "security-services",
     name: "WAF, Shield, GuardDuty...",
-    fullName: "AWS WAF / Shield / GuardDuty / Inspector / Macie / Security Hub / Detective / Network Firewall / Firewall Manager",
+    fullName: "AWS WAF / Shield / GuardDuty / Inspector / Macie / Security Hub / Security Lake / Detective / Network Firewall / Firewall Manager",
     category: "Security",
     priority: 3,
     summary: "Nhóm dịch vụ bảo vệ và phát hiện mối đe dọa. Đề hay hỏi \"dùng dịch vụ nào\" nên cần nhớ rõ chức năng của từng cái.",
@@ -1057,6 +1102,16 @@ const SERVICES = [
       "<b>Inspector:</b> quét lỗ hổng (CVE) cho EC2, image trong ECR, Lambda.",
       "<b>Macie:</b> phát hiện dữ liệu nhạy cảm (PII) trong S3.",
       "<b>Security Hub:</b> tổng hợp findings từ nhiều dịch vụ bảo mật, kiểm tra theo chuẩn.",
+      "<b>Security Lake:</b> data lake bảo mật được quản lý hoàn toàn. Tự thu thập log từ dịch vụ AWS (CloudTrail, VPC Flow Logs, Route 53 Resolver, Security Hub, EKS audit logs...) và từ nguồn <b>third-party</b>, trên nhiều account (qua Organizations) và nhiều Region. Tự chuẩn hóa sang <b>OCSF</b>, lưu dạng Parquet trong S3. Công cụ khác (Athena, OpenSearch, SIEM) truy cập dữ liệu qua <b>subscriber</b>.",
+      {
+        label: "Phân biệt Security Lake, Security Hub, GuardDuty",
+        columns: ["Dịch vụ", "Vai trò", "Dữ liệu"],
+        rows: [
+          ["Security Lake", "<b>Lưu trữ tập trung</b> log bảo mật", "Raw log từ AWS + third-party, chuẩn OCSF, lưu dài hạn trong S3"],
+          ["Security Hub", "<b>Tổng hợp findings</b>, kiểm tra compliance", "Findings từ GuardDuty, Inspector, Macie..."],
+          ["GuardDuty", "<b>Phát hiện</b> mối đe dọa", "Phân tích CloudTrail, VPC Flow Logs, DNS logs để sinh findings"]
+        ]
+      },
       "<b>Detective:</b> điều tra, phân tích nguyên nhân gốc của sự cố bảo mật.",
       "<b>Network Firewall:</b> firewall được quản lý, bảo vệ <b>cả VPC</b>. Kiểm tra traffic ra vào từ tầng 3 đến tầng 7, lọc theo tên miền, có chức năng phát hiện và ngăn xâm nhập (IPS).",
       {
@@ -1079,6 +1134,7 @@ const SERVICES = [
       "Tìm thông tin thẻ tín dụng hoặc PII trong S3 → Macie.",
       "Phát hiện hoạt động bất thường trong account → GuardDuty.",
       "Quét lỗ hổng phần mềm trên EC2 → Inspector.",
+      "Tập trung log bảo mật từ nhiều account và nguồn third-party, chuẩn hóa dữ liệu, ít công phát triển nhất → Security Lake (không phải Lake Formation + Glue hay Lambda tự viết).",
       "Áp rule WAF thống nhất cho mọi account trong Organization → Firewall Manager.",
       "Chỉ cho instance trong VPC truy cập ra một số tên miền nhất định → Network Firewall."
     ],
@@ -1353,6 +1409,57 @@ const SERVICES = [
     ]
   },
 
+  // ───────────── AI/ML ─────────────
+  {
+    id: "ai-ml",
+    name: "AI/ML Services",
+    fullName: "Amazon Comprehend / Textract / Rekognition / Transcribe / Translate / Polly / Lex / Kendra / SageMaker AI",
+    category: "AI/ML",
+    priority: 2,
+    summary: "Các dịch vụ AI có sẵn model, gọi qua API là dùng được, không cần biết ML. Đề thường chỉ cần nhận ra loại dữ liệu đầu vào (text, ảnh, giọng nói) và việc cần làm để chọn đúng tên.",
+    keyPoints: [
+      {
+        label: "Chọn dịch vụ theo việc cần làm",
+        note: "Hỏi trước: dữ liệu đầu vào là gì (text, tài liệu, ảnh/video, âm thanh), cần ra kết quả gì?",
+        columns: ["Dịch vụ", "Đầu vào → đầu ra", "Dùng khi", "Từ khóa trong đề"],
+        rows: [
+          ["Comprehend", "<b>Text</b> → sentiment, entity, key phrase, ngôn ngữ, topic, PII.", "Phân tích cảm xúc review, bài báo, ticket hỗ trợ; tìm chủ đề; phát hiện thông tin cá nhân.", "sentiment, tone, entities, key phrases, topics, NLP"],
+          ["Textract", "<b>Tài liệu</b> (PDF, ảnh scan) → text, form (key-value), bảng.", "Số hóa hóa đơn, hồ sơ, giấy tờ tùy thân, PDF scan.", "extract text, scanned documents, forms, tables, OCR"],
+          ["Rekognition", "<b>Ảnh/video</b> → vật thể, khuôn mặt, người nổi tiếng, chữ trong ảnh, nội dung không phù hợp.", "Nhận diện khuôn mặt, kiểm duyệt ảnh do người dùng upload, phân tích video.", "image, video, face, object detection, content moderation"],
+          ["Transcribe", "<b>Giọng nói</b> → text.", "Phụ đề, ghi biên bản cuộc gọi, có thể tự che PII trong bản ghi.", "speech-to-text, transcript, call center audio"],
+          ["Polly", "<b>Text</b> → giọng nói.", "Đọc bài viết thành audio, trợ lý giọng nói.", "text-to-speech, lifelike voice"],
+          ["Translate", "<b>Text</b> → text ngôn ngữ khác.", "Dịch nội dung website, tài liệu, chat đa ngôn ngữ.", "translate, localization, multilingual"],
+          ["Lex", "Hội thoại (text/giọng nói) → chatbot hiểu ý định.", "Chatbot, voice bot cho call center (kết hợp Amazon Connect).", "chatbot, conversational interface, intents"],
+          ["Kendra", "Câu hỏi bằng ngôn ngữ tự nhiên → câu trả lời tìm trong tài liệu nội bộ.", "Tìm kiếm thông minh trên kho tài liệu doanh nghiệp (S3, SharePoint, wiki...).", "intelligent search, enterprise documents, natural language questions"],
+          ["Personalize", "Lịch sử tương tác → gợi ý cá nhân hóa.", "Gợi ý sản phẩm, phim, bài viết.", "recommendations, personalized"],
+          ["SageMaker AI", "Dữ liệu của bạn → model <b>tự build/train</b> và deploy.", "Không có dịch vụ AI sẵn nào làm được, cần model riêng.", "custom model, train, data scientists"]
+        ]
+      },
+      "<b>Dịch vụ AI có sẵn</b> (Comprehend, Textract, Rekognition...) là fully managed, trả tiền theo lượng gọi API, không cần chuẩn bị dữ liệu train. Đề hỏi <b>least operational overhead</b> mà có dịch vụ sẵn làm được thì chọn dịch vụ đó, không chọn SageMaker.",
+      "<b>Comprehend</b> có thể gọi realtime cho từng đoạn text hoặc chạy <b>async job</b> trên cả thư mục file ở S3, kết quả ghi lại vào S3. Có <b>Custom Classification / Custom Entity Recognition</b> khi cần nhãn riêng mà vẫn không phải tự quản lý model. <b>Comprehend Medical</b> chuyên cho văn bản y tế.",
+      "<b>Textract</b> khác OCR thông thường: giữ được cấu trúc form và bảng. Có API riêng cho hóa đơn (AnalyzeExpense) và giấy tờ tùy thân (AnalyzeID).",
+      "<b>Augmented AI (A2I):</b> gửi kết quả có độ tin cậy thấp (ví dụ từ Textract, Rekognition) cho người kiểm tra lại.",
+      "<b>SageMaker AI</b> (tên mới của SageMaker từ 12/2024): nền tảng đầy đủ để chuẩn bị dữ liệu, train, tune, deploy model. Đề viết \"SageMaker\" là cùng một dịch vụ.",
+      "<b>Bedrock:</b> gọi các foundation model (LLM) qua API, serverless. Dùng khi đề nói tới generative AI, tóm tắt, sinh nội dung, chatbot dùng LLM."
+    ],
+    examTips: [
+      "Phân tích sentiment/tone và chủ đề của text, ít vận hành nhất → Comprehend.",
+      "Trích xuất text, form, bảng từ PDF hoặc tài liệu scan → Textract.",
+      "Tài liệu scan cần phân tích cảm xúc → Textract trích text rồi Comprehend phân tích, kết quả lưu S3.",
+      "Kiểm duyệt ảnh/video người dùng upload, nhận diện khuôn mặt → Rekognition.",
+      "Ghi âm cuộc gọi cần chuyển thành text rồi phân tích → Transcribe + Comprehend.",
+      "Tìm thông tin cá nhân (PII) trong text → Comprehend; trong file âm thanh → Transcribe (PII redaction).",
+      "Cho nhân viên hỏi bằng ngôn ngữ tự nhiên trên kho tài liệu nội bộ → Kendra.",
+      "Đề nói \"custom model\", \"data scientists\", \"train\" và không có dịch vụ sẵn phù hợp → SageMaker AI."
+    ],
+    compare: [
+      ["Rekognition vs Comprehend", "Rekognition xử lý <b>ảnh/video</b>, không phân tích được cảm xúc của văn bản. Thấy đáp án dùng Rekognition để phân tích tone của text là sai."],
+      ["Textract vs Comprehend", "Textract <b>lấy text ra</b> khỏi tài liệu; Comprehend <b>hiểu nội dung</b> text. Hay đi cùng nhau thành pipeline."],
+      ["SageMaker AI vs dịch vụ AI sẵn", "SageMaker tự train và vận hành model, operational overhead cao. Chỉ chọn khi dịch vụ sẵn không đáp ứng được."],
+      ["Athena / QuickSight", "Query và vẽ dashboard, không tự phân tích sentiment. Có thể dùng sau Comprehend để xem kết quả lưu trên S3."]
+    ]
+  },
+
   // ───────────── KHÁI NIỆM ─────────────
   {
     id: "global-infra",
@@ -1503,6 +1610,15 @@ const PATTERNS = [
     flow: ["Upload", "S3|s3", "S3 Event Notification", "Lambda|lambda", "S3 / DynamoDB"],
     desc: "Mỗi object mới kích hoạt Lambda để tạo thumbnail, quét file, trích metadata. Khi lượng file lớn hoặc cần retry, đặt SQS ở giữa: S3 → SQS → Lambda.",
     when: "Tạo thumbnail, xử lý ảnh/video/tài liệu ngay khi upload."
+  },
+  {
+    id: "document-ai",
+    group: "Serverless & Event-driven",
+    title: "Phân tích nội dung tài liệu bằng AI",
+    flow: ["PDF / tài liệu scan trên S3|s3", "Textract|ai-ml", "Comprehend|ai-ml", "Kết quả trên S3|s3", "Athena / QuickSight|analytics"],
+    desc: "Textract trích text, form và bảng từ tài liệu. Comprehend phân tích sentiment, entity, key phrase của text đó. Kết quả JSON lưu ở S3 để query bằng Athena hoặc vẽ dashboard bằng QuickSight. Lambda hoặc Step Functions điều phối các bước khi có file mới.",
+    when: "\"Analyze sentiment / tone\" của tài liệu, bài báo, hồ sơ scan; \"least operational overhead\".",
+    services: ["lambda", "step-functions"]
   },
   {
     id: "mobile-upload",

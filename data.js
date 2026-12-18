@@ -38,8 +38,8 @@ const SERVICES = [
           ["Convertible Reserved Instance", "Như Standard RI nhưng đổi được họ instance, hệ điều hành, tenancy; giảm tới 66%.", "Tải ổn định nhưng có thể cần đổi loại instance.", "Linh hoạt hơn Standard nhưng giảm ít hơn và không bán lại được."],
           ["Compute Savings Plans", "Cam kết chi một số tiền mỗi giờ (USD/giờ) trong 1 hoặc 3 năm; giảm tới 66%.", "Dùng ổn định nhưng hay đổi họ, region, hoặc chuyển sang container/serverless.", "Áp dụng cho mọi họ và region, cả <b>Fargate và Lambda</b>. Không giữ capacity."],
           ["EC2 Instance Savings Plans", "Cũng cam kết USD/giờ, nhưng gắn với một họ instance trong một region; giảm tới 72%.", "Biết chắc họ và region, muốn giảm nhiều nhất mà vẫn đổi được size, hệ điều hành.", "Chỉ áp dụng cho EC2. Không giữ capacity."],
-          ["Spot", "Dùng capacity EC2 đang dư, giảm tới 90%. AWS có thể thu hồi, báo trước 2 phút.", "Việc chịu được gián đoạn, chạy lại được: batch, CI, xử lý ảnh, big data.", "Không dùng cho database hay việc quan trọng không được ngắt."],
-          ["Dedicated Host", "Thuê trọn một máy chủ vật lý, thấy được socket/core và kiểm soát instance nằm trên máy nào.", "License có sẵn (BYOL) tính theo socket/core; yêu cầu tuân thủ.", "Tính tiền theo host. Thường là lựa chọn đắt nhất."],
+          ["Spot", "Dùng capacity EC2 đang dư, giảm tới 90%. AWS có thể thu hồi, báo trước 2 phút.", "Việc chịu được gián đoạn, chạy lại được: batch, CI, xử lý ảnh, big data.", "Không dùng cho database hay việc quan trọng không được ngắt. <b>Spot blocks</b> (chạy cố định 1–6 giờ không bị thu hồi) đã bị AWS ngừng, gặp trong đáp án thì loại."],
+          ["Dedicated Host", "Thuê trọn một máy chủ vật lý, thấy được socket/core và kiểm soát instance nằm trên máy nào.", "License có sẵn (BYOL) tính theo socket/core; yêu cầu tuân thủ.", "Tính tiền theo host. Thường là lựa chọn đắt nhất. Không kết hợp với Spot và không giúp giảm gián đoạn Spot."],
           ["Dedicated Instance", "Instance chạy trên phần cứng không dùng chung với account AWS khác.", "Chỉ cần cách ly phần cứng với khách hàng khác.", "Không thấy socket/core, không chọn được máy vật lý, nên không hợp với license theo socket/core."],
           ["On-Demand Capacity Reservation", "Giữ chỗ capacity trong một AZ cụ thể, không cần cam kết 1 hoặc 3 năm.", "Phải chắc chắn khởi động được instance: sự kiện lớn, dự phòng DR.", "Tự nó không giảm giá; trả giá On-Demand kể cả khi không dùng. Kết hợp được với Savings Plans hoặc Regional RI để giảm giá."]
         ]
@@ -54,16 +54,20 @@ const SERVICES = [
           ["Partition", "Chia thành các nhóm, mỗi nhóm dùng rack riêng; tối đa 7 partition mỗi AZ.", "Hệ phân tán lớn: Hadoop, Cassandra, Kafka.", "Cách ly theo nhóm chứ không theo từng instance, nên chạy được hàng trăm instance."]
         ]
       },
+      "<b>Giảm ảnh hưởng khi Spot bị thu hồi:</b> (1) đọc <b>interruption notice</b> báo trước 2 phút qua instance metadata (/latest/meta-data/spot/instance-action) hoặc EventBridge, để checkpoint tiến độ rồi tắt gọn gàng; (2) dàn trải nhiều instance type và nhiều AZ, vì mỗi tổ hợp instance type + AZ là một <b>Spot capacity pool</b> riêng; (3) dùng allocation strategy <b>price-capacity-optimized</b> (AWS khuyến nghị): chọn pool còn nhiều capacity, ít bị thu hồi, giá thấp.",
+      "<b>AMI:</b> ảnh mẫu để tạo instance (OS, phần mềm, cấu hình, EBS snapshot bên dưới). AMI là <b>tài nguyên theo region</b>: muốn launch ở region khác phải <b>copy AMI</b> sang region đó, bản copy có AMI ID mới. Launch permission chỉ dùng để chia sẻ AMI cho account khác, không chuyển được sang region khác. Copy AMI mã hóa sang region khác thì phải dùng KMS key ở region đích.",
       "<b>Instance Store:</b> ổ đĩa gắn vật lý vào máy chủ, IOPS rất cao. <b>Mất dữ liệu</b> khi stop, hibernate, terminate hoặc hỏng ổ; reboot thì còn. Dùng cho cache, buffer, dữ liệu tạm. Cần giữ dữ liệu lâu dài thì dùng EBS.",
       "<b>User Data:</b> script tự chạy với quyền root ở lần khởi động đầu tiên, dùng để cài phần mềm và cấu hình ban đầu.",
-      "<b>Instance Metadata:</b> thông tin về chính instance (ID, IP, credential tạm thời của IAM Role), lấy từ bên trong máy tại 169.254.169.254. Nên bắt buộc <b>IMDSv2</b> (phải có token) để giảm rủi ro lộ credential qua lỗi SSRF.",
-      "<b>EC2 Hibernate:</b> lưu nội dung RAM xuống EBS root (phải được mã hóa), lần sau khởi động tiếp tục từ trạng thái cũ. Dùng cho ứng dụng khởi động lâu. Khác với stop: stop làm mất nội dung RAM.",
+      "<b>Instance Metadata:</b> thông tin về chính instance (ID, IP, credential tạm thời của IAM Role), lấy từ bên trong máy tại 169.254.169.254 (địa chỉ link-local, không phải 127.0.0.1). <b>/latest/meta-data/</b> trả về thông tin instance; <b>/latest/user-data/</b> chỉ trả về User Data script. Nên bắt buộc <b>IMDSv2</b> (gửi PUT lấy session token trước, rồi mới query) để giảm rủi ro lộ credential qua lỗi SSRF.",
+      "<b>EC2 Hibernate:</b> lưu nội dung RAM xuống EBS root, lần sau khởi động tiếp tục từ trạng thái cũ. Dùng cho ứng dụng khởi động lâu. Khác với stop: stop làm mất nội dung RAM. Điều kiện: root phải là <b>EBS và được mã hóa</b> (không dùng được Instance Store), đủ dung lượng chứa toàn bộ RAM; RAM <b>dưới 150 GB</b>; hibernate tối đa <b>60 ngày</b>. Dùng được với On-Demand, Reserved và Spot, nhưng không bắt buộc phải là Spot.",
       "<b>IAM Role:</b> gán cho EC2 qua instance profile để ứng dụng nhận credential tạm thời, tự đổi định kỳ. Không lưu access key trên máy."
     ],
     examTips: [
       "Workload chạy liên tục, ổn định từ 1 năm trở lên → Reserved Instances / Savings Plans.",
       "Cam kết dài hạn nhưng muốn áp dụng cho cả Fargate, Lambda hoặc nhiều region → Compute Savings Plans.",
       "Workload chịu được gián đoạn (batch, xử lý ảnh, CI) → Spot Instances.",
+      "Giảm ảnh hưởng khi Spot bị thu hồi → xử lý interruption notice 2 phút (checkpoint) + dàn trải nhiều instance type/AZ với price-capacity-optimized. Loại các đáp án Spot blocks, Dedicated Hosts.",
+      "Launch cùng ứng dụng ở region khác (DR) → copy AMI sang region đích rồi launch từ AMI mới.",
       "Workload ngắn hạn, khó đoán, không được gián đoạn → On-Demand.",
       "Phải đảm bảo có capacity ở một AZ cụ thể trong thời gian ngắn, không cam kết dài hạn → On-Demand Capacity Reservation.",
       "Phần mềm có license gắn với socket/core vật lý → Dedicated Hosts.",
@@ -364,17 +368,19 @@ const SERVICES = [
         rows: [
           ["gp3 (SSD)", "Luôn có sẵn 3.000 IOPS và 125 MB/s ở mọi dung lượng; mua thêm IOPS, throughput riêng. Tối đa 16.000 IOPS (hiện nay: 80.000).", "Mặc định cho đa số: ổ boot, web, database vừa và nhỏ.", "IOPS <b>không phụ thuộc dung lượng</b>, giá mỗi GB rẻ hơn gp2."],
           ["gp2 (SSD)", "IOPS tính theo dung lượng: <b>3 IOPS mỗi GB</b>, tối thiểu 100, tối đa 16.000. Ổ dưới 1 TB burst được lên 3.000.", "Đời cũ, nên chuyển sang gp3.", "Muốn thêm IOPS phải mua thêm dung lượng. Ví dụ ổ 100 GB chỉ có mức nền 300 IOPS."],
-          ["io1 / io2 (SSD)", "Đặt trước số IOPS và được đảm bảo. io2 tối đa 256.000 IOPS.", "Database quan trọng cần IOPS cao và ổn định.", "Đắt nhất. Có <b>Multi-Attach</b>: gắn một ổ vào nhiều EC2 trong cùng AZ."],
+          ["io1 / io2 (SSD)", "Đặt trước số IOPS và được đảm bảo. io2 tối đa 256.000 IOPS.", "Database quan trọng cần IOPS cao và ổn định.", "Đắt nhất. Có <b>Multi-Attach</b>: gắn một ổ vào nhiều EC2 trong cùng AZ. io2 có độ bền 99,999% (các loại khác khoảng 99,8–99,9%)."],
           ["st1 (HDD)", "Tối ưu throughput, tối đa 500 MB/s.", "Big data, log, data warehouse: đọc ghi tuần tự, thường xuyên.", "Không làm ổ boot được. IOPS thấp, không hợp với database."],
           ["sc1 (HDD)", "Throughput tối đa 250 MB/s.", "Dữ liệu ít truy cập, cần chi phí thấp nhất.", "Rẻ nhất trong các loại EBS. Không làm ổ boot được."]
         ]
       },
       "Mã hóa bằng KMS; snapshot của volume mã hóa cũng được mã hóa. Có thể bật mã hóa mặc định cho cả region.",
+      "<b>Multi-Attach:</b> ngoại lệ duy nhất cho quy tắc \"một EBS volume chỉ gắn vào một instance\". Điều kiện: chỉ <b>io1/io2</b> (gp3, st1, sc1 không có); mọi instance ở <b>cùng AZ</b> với volume; tối đa <b>16</b> instance Nitro; phải dùng <b>cluster-aware file system</b>, vì ext4/XFS thông thường sẽ hỏng dữ liệu khi nhiều máy cùng ghi.",
       "<b>Data Lifecycle Manager</b> tự động tạo và xóa snapshot theo lịch.",
       "Mặc định root volume bị xóa khi terminate (DeleteOnTermination)."
     ],
     examTips: [
-      "Database cần IOPS cao, ổn định → io2 / io1.",
+      "Database cần IOPS cao, ổn định → io2 / io1. Mốc nhận biết: trên 16.000 IOPS, hoặc đề có \"sub-millisecond latency\", \"99.999% durability\", \"mission-critical\" → io2 Block Express.",
+      "Nhiều instance cùng AZ cần đọc ghi đồng thời một <b>block</b> volume → io1/io2 Multi-Attach. Cần file system dùng chung, nhiều AZ → EFS.",
       "Cần tối ưu chi phí cho ổ SSD thông thường → gp3 (rẻ hơn gp2, IOPS cấu hình độc lập).",
       "Mã hóa volume chưa mã hóa có sẵn → tạo snapshot → copy snapshot có bật mã hóa → tạo volume mới.",
       "Cần ổ đĩa dùng chung cho nhiều instance ở nhiều AZ → EFS, không phải EBS.",
@@ -382,7 +388,7 @@ const SERVICES = [
       "Đọc ghi tuần tự file lớn, thường xuyên, chi phí thấp → st1."
     ],
     compare: [
-      ["Instance Store", "Nhanh hơn nhưng mất dữ liệu khi stop/terminate."],
+      ["Instance Store", "Nhanh hơn (ổ NVMe cục bộ, không qua mạng) và đã gồm trong giá instance, nhưng mất dữ liệu khi stop/terminate. Dữ liệu tạm, scratch, tạo lại được → Instance Store; cần bền vững, mission-critical → io2."],
       ["EFS", "Dùng chung cho nhiều EC2 trên nhiều AZ, tự co giãn dung lượng."]
     ]
   },
@@ -495,7 +501,7 @@ const SERVICES = [
         ]
       },
       "<b>Automated backup:</b> giữ 1–35 ngày, hỗ trợ point-in-time restore. Manual snapshot giữ tới khi tự xóa.",
-      "<b>Mã hóa:</b> chỉ bật được khi tạo. Muốn mã hóa DB có sẵn: snapshot → copy có mã hóa → restore.",
+      "<b>Mã hóa:</b> chỉ bật được khi tạo. Muốn mã hóa DB có sẵn: snapshot → copy có mã hóa → restore. <b>Không tạo được encrypted read replica từ DB chưa mã hóa</b> (replica phải cùng trạng thái mã hóa với DB nguồn).",
       "<b>RDS Proxy:</b> gom kết nối (connection pooling), giảm thời gian failover, hữu ích với Lambda.",
       "<b>Storage Auto Scaling</b> tự tăng dung lượng ổ.",
       "Xác thực IAM Database Authentication (MySQL/PostgreSQL); lưu mật khẩu trong Secrets Manager.",
@@ -506,7 +512,7 @@ const SERVICES = [
       "DB quá tải do nhiều truy vấn đọc (báo cáo) → Read Replica.",
       "DR sang region khác → Cross-Region Read Replica (hoặc Aurora Global Database).",
       "Phí data transfer khi replicate: trong cùng region (Read Replica hay Multi-AZ) thì <b>miễn phí</b>; sang region khác thì <b>mất phí</b>.",
-      "Mã hóa DB đang chạy chưa mã hóa → snapshot → copy mã hóa → restore.",
+      "Mã hóa DB đang chạy chưa mã hóa → snapshot → copy mã hóa → restore. Loại đáp án \"modify DB để bật mã hóa\" và \"tạo encrypted read replica\".",
       "Cần quyền truy cập hệ điều hành của DB → RDS Custom hoặc tự cài trên EC2.",
       "MySQL/PostgreSQL cần failover nhanh và standby phục vụ được truy vấn đọc → Multi-AZ DB cluster."
     ],
@@ -736,7 +742,7 @@ const SERVICES = [
       "<b>Subnet</b> gắn với 1 AZ. Public subnet có route tới <b>Internet Gateway</b>; private subnet thì không.",
       "<b>NAT Gateway:</b> cho instance trong private subnet đi ra internet (không cho chiều vào). Đặt trong public subnet, gắn với 1 AZ; để HA cần <b>mỗi AZ một NAT Gateway</b>.",
       "<b>Security Group:</b> ở mức instance/ENI, <b>stateful</b>, chỉ có rule Allow, có thể tham chiếu SG khác.",
-      "<b>NACL:</b> ở mức subnet, <b>stateless</b> (phải mở cả chiều về, ephemeral ports), có Allow và <b>Deny</b>, xét rule theo số thứ tự.",
+      "<b>NACL:</b> ở mức subnet, <b>stateless</b> (phải mở cả chiều về, ephemeral ports), có Allow và <b>Deny</b>. Rule xét từ số nhỏ đến số lớn, <b>khớp rule đầu tiên thì dừng</b>, nên rule Deny phải có số nhỏ hơn rule Allow. NACL default cho phép tất cả; NACL tự tạo chặn tất cả cho tới khi thêm rule.",
       "<b>VPC Endpoints:</b> Gateway Endpoint (chỉ S3 và DynamoDB, miễn phí, thêm vào route table) · Interface Endpoint (PrivateLink, tạo ENI, dùng cho hầu hết dịch vụ, có phí).",
       "<b>VPC Peering:</b> nối 2 VPC, <b>không bắc cầu</b> (non-transitive), CIDR không được trùng.",
       "<b>Transit Gateway:</b> hub kết nối nhiều VPC và on-premises, có bắc cầu.",
@@ -854,7 +860,8 @@ const SERVICES = [
       "Kiểm tra toàn bộ traffic bằng firewall appliance bên thứ ba → GWLB.",
       "Giao thức không phải HTTP (game UDP...) → NLB.",
       "Request đang xử lý bị ngắt khi ASG scale in → kiểm tra deregistration delay.",
-      "Các AZ có số instance khác nhau nên tải bị lệch → bật cross-zone load balancing."
+      "Các AZ có số instance khác nhau nên tải bị lệch → bật cross-zone load balancing.",
+      "EC2 chỉ nhận traffic từ ALB → inbound rule của Security Group trên EC2 lấy <b>Security Group của ALB</b> làm source. Không dùng IP của ALB, vì IP có thể thay đổi."
     ],
     compare: [
       ["Global Accelerator", "Cung cấp IP anycast toàn cầu, đặt phía trước ALB/NLB ở nhiều region."]
@@ -1072,7 +1079,7 @@ const SERVICES = [
       },
       "<b>Envelope encryption:</b> KMS mã hóa data key; data key mã hóa dữ liệu (cho dữ liệu lớn hơn 4 KB).",
       "<b>Multi-Region Keys:</b> cùng key material ở nhiều region.",
-      "KMS key gắn với một region; copy snapshot mã hóa sang region khác thì phải mã hóa lại bằng key ở region đích.",
+      "KMS key gắn với một region; copy snapshot mã hóa sang region khác thì phải mã hóa lại bằng key ở region đích. AWS managed key (aws/ebs, aws/rds...) cũng là key <b>riêng của từng region</b>, chỉ trùng tên, không dùng chung toàn cầu.",
       "<b>CloudHSM:</b> HSM chuyên dụng single-tenant, <b>bạn tự quản lý key</b> hoàn toàn, chuẩn FIPS 140-2 Level 3 (hiện nay: loại HSM mới đạt FIPS 140-3 Level 3).",
       "<b>Secrets Manager:</b> lưu secret với <b>tự động rotation</b> (tích hợp sẵn với RDS), có phí.",
       "<b>SSM Parameter Store:</b> lưu config và secret, tier Standard miễn phí, không có rotation tự động sẵn.",

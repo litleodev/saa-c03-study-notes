@@ -113,6 +113,14 @@ li { margin: 4px 0; }
   border-bottom: 1px solid var(--border);
 }
 .kp-row:last-child { border-bottom: 0; }
+/* Tiêu đề nhóm trong Kiến thức chính (sections[].title) */
+.kp-section {
+  font-size: 15px;
+  margin: 22px 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+}
+h2 + .kp-section { margin-top: 4px; }
 .kp-row.full { grid-template-columns: 1fr; }
 .kp-label {
   padding: 12px 14px;

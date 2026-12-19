@@ -1,3 +1,5 @@
+// Hiển thị dữ liệu do data.js nạp từ thư mục data/ (schema: data/README.md).
+
 // Tiến độ "đã nắm vững" lưu trong localStorage của trình duyệt
 const STORE_KEY = "saa-c03-learned";
 const learned = new Set(JSON.parse(localStorage.getItem(STORE_KEY) || "[]"));
@@ -8,29 +10,22 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const stars = (n) => "★".repeat(n) + "☆".repeat(3 - n);
 const PRIORITY_LABEL = { 3: "Rất hay ra thi", 2: "Hay ra thi", 1: "Nên biết" };
 
-const categories = [...new Set(SERVICES.map((s) => s.category))];
-const patternGroups = [...new Set(PATTERNS.map((p) => p.group))];
+// Gán trong init() khi SAA.ready xong
+let SERVICES, PATTERNS, VOCAB, categories, patternGroups;
 
 // ── Pattern helpers ──
-// Bước trong flow có dạng "Tên|id" (có link) hoặc "Tên" (không link)
-const parseStep = (step) => {
-  const [label, id] = step.split("|");
-  return { label, id };
-};
-
 // Dịch vụ liên quan tới pattern = các bước có link + danh sách services bổ sung
 const patternServiceIds = (p) => new Set([
-  ...p.flow.map((st) => parseStep(st).id).filter(Boolean),
+  ...p.flow.map((st) => st.service).filter(Boolean),
   ...(p.services || [])
 ]);
 
 const patternsOf = (serviceId) => PATTERNS.filter((p) => patternServiceIds(p).has(serviceId));
 
 function renderFlow(p, currentId) {
-  return `<div class="flow">${p.flow.map((st) => {
-    const { label, id } = parseStep(st);
-    const cls = "step" + (id && id === currentId ? " current" : "");
-    return id ? `<a class="${cls}" href="#${id}">${esc(label)}</a>` : `<span class="${cls} plain">${esc(label)}</span>`;
+  return `<div class="flow">${p.flow.map(({ label, service }) => {
+    const cls = "step" + (service && service === currentId ? " current" : "");
+    return service ? `<a class="${cls}" href="#${service}">${esc(label)}</a>` : `<span class="${cls} plain">${esc(label)}</span>`;
   }).join('<span class="arrow">→</span>')}</div>`;
 }
 
@@ -44,8 +39,8 @@ function renderPatternCard(p, currentId) {
     </div>`;
 }
 
-// ── Key points: tách "<b>Nhãn:</b> nội dung", nội dung có " · " thì thành danh sách con ──
-// Dạng object { label, note, columns, rows } thì thành bảng, cột đầu in đậm
+// ── Kiến thức chính: sections[] → items[] ──
+// Item bảng { type: "table", label, note?, columns, rows }: cột đầu in đậm
 function renderKeyPointTable(p) {
   const head = p.columns.map((c) => `<th>${c}</th>`).join("");
   const body = p.rows.map((r) => `<tr>${r.map((cell, i) =>
@@ -61,46 +56,44 @@ function renderKeyPointTable(p) {
     </div>`;
 }
 
-// Gom mọi text của một key point để tìm kiếm
-const keyPointText = (p) =>
-  typeof p === "string" ? p : [p.label, p.note || "", ...p.columns, ...p.rows.flat()].join(" ");
+// Gom mọi text của một item để tìm kiếm
+const keyPointText = (p) => p.type === "table"
+  ? [p.label, p.note || "", ...p.columns, ...p.rows.flat()].join(" ")
+  : [p.label || "", p.text || "", ...(p.list || [])].join(" ");
 
-function renderKeyPoints(points) {
-  const rows = points.map((p) => {
-    if (typeof p !== "string") return renderKeyPointTable(p);
-
-    const m = p.match(/^<b>([^<]+?):<\/b>\s*([\s\S]*)$/);
-    const label = m ? m[1] : null;
-    const body = m ? m[2] : p;
-
-    let bodyHtml = body;
-    if (body.includes(" · ")) {
-      const items = body.split(" · ").map((it) =>
-        it.startsWith("<b>") ? it : it.replace(/^([^(<]+?)\s\(/, "<b>$1</b> (")
-      );
-      bodyHtml = `<ul class="sub">${items.map((it) => `<li>${it}</li>`).join("")}</ul>`;
-    }
-
-    return label
-      ? `<div class="kp-row"><div class="kp-label">${label}</div><div class="kp-body">${bodyHtml}</div></div>`
-      : `<div class="kp-row full"><div class="kp-body">${bodyHtml}</div></div>`;
-  });
-  return `<div class="kp">${rows.join("")}</div>`;
+// Item thường { label?, text?, list? }: có label thì chia 2 cột nhãn / nội dung
+function renderKeyPoint(p) {
+  if (p.type === "table") return renderKeyPointTable(p);
+  const bodyHtml = (p.text || "") +
+    (p.list ? `<ul class="sub">${p.list.map((it) => `<li>${it}</li>`).join("")}</ul>` : "");
+  return p.label
+    ? `<div class="kp-row"><div class="kp-label">${p.label}</div><div class="kp-body">${bodyHtml}</div></div>`
+    : `<div class="kp-row full"><div class="kp-body">${bodyHtml}</div></div>`;
 }
 
-// ── Exam tips: "Tình huống → Đáp án" ──
+function renderSections(sections) {
+  return sections.map((sec) =>
+    (sec.title ? `<h3 class="kp-section">${esc(sec.title)}</h3>` : "") +
+    `<div class="kp">${sec.items.map(renderKeyPoint).join("")}</div>`
+  ).join("");
+}
+
+// ── Exam tips: { q, a } = "Tình huống → Đáp án", hoặc { text } ──
 function renderTips(tips) {
-  return `<div class="tips">${tips.map((t) => {
-    const i = t.indexOf(" → ");
-    if (i < 0) return `<p>${t}</p>`;
-    return `<p>${t.slice(0, i)} <span class="ans">→ ${t.slice(i + 3)}</span></p>`;
-  }).join("")}</div>`;
+  return `<div class="tips">${tips.map((t) =>
+    t.q ? `<p>${t.q} <span class="ans">→ ${t.a}</span></p>` : `<p>${t.text}</p>`
+  ).join("")}</div>`;
 }
 
 // ── Sidebar ──
 function matches(s, q) {
   if (!q) return true;
-  const hay = [s.name, s.fullName, s.summary, ...s.keyPoints.map(keyPointText), ...s.examTips].join(" ").toLowerCase();
+  const hay = [
+    s.name, s.fullName, s.summary,
+    ...s.sections.flatMap((sec) => [sec.title || "", ...sec.items.map(keyPointText)]),
+    ...s.tips.map((t) => t.text || `${t.q} ${t.a}`),
+    ...s.compare.map((c) => `${c.name} ${c.diff}`)
+  ].join(" ").toLowerCase();
   return hay.includes(q);
 }
 
@@ -132,7 +125,7 @@ function list(items, cls = "") {
   return `<ul class="${cls}">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
 }
 
-// ── Từ vựng (vocab.js) ──
+// ── Từ vựng (data/vocab.js) ──
 const renderVocabList = (items) => `
   <dl class="vocab-list">${items.map((v) => `
     <div class="vocab-item">
@@ -229,8 +222,8 @@ function renderService(s) {
   const patterns = patternsOf(s.id);
   const vocab = vocabOf(s.id);
 
-  const compare = s.compare && s.compare.length
-    ? `<h2>Dễ nhầm với</h2><table><tr><th>Dịch vụ</th><th>Khác biệt</th></tr>${s.compare.map(([n, d]) => `<tr><td><strong>${n}</strong></td><td>${d}</td></tr>`).join("")}</table>`
+  const compare = s.compare.length
+    ? `<h2>Dễ nhầm với</h2><table><tr><th>Dịch vụ</th><th>Khác biệt</th></tr>${s.compare.map((c) => `<tr><td><strong>${c.name}</strong></td><td>${c.diff}</td></tr>`).join("")}</table>`
     : "";
 
   const patternHtml = patterns.length
@@ -249,14 +242,14 @@ function renderService(s) {
 
     <div class="detail-main">
       <h2>Kiến thức chính</h2>
-      ${renderKeyPoints(s.keyPoints)}
+      ${renderSections(s.sections)}
       ${patternHtml}
     </div>
 
     <div class="detail-side">
       ${vocab.length ? `<h2>Từ khóa hay gặp trong đề</h2>${renderVocabList(vocab)}` : ""}
       <h2>Mẹo làm bài thi</h2>
-      ${renderTips(s.examTips)}
+      ${renderTips(s.tips)}
       ${compare}
     </div>
 
@@ -288,7 +281,20 @@ function route() {
   window.scrollTo(0, 0);
 }
 
-$("#search").addEventListener("input", renderNav);
-$("#menuBtn").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
-window.addEventListener("hashchange", route);
-route();
+function init(data) {
+  SERVICES = data.services;
+  PATTERNS = data.patterns;
+  VOCAB = data.vocab;
+  categories = data.categories;
+  patternGroups = [...new Set(PATTERNS.map((p) => p.group))];
+
+  $("#search").addEventListener("input", renderNav);
+  $("#menuBtn").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+  window.addEventListener("hashchange", route);
+  route();
+}
+
+SAA.ready.then(init).catch((err) => {
+  console.error(err);
+  $("#content").innerHTML = `<h1>Lỗi nạp dữ liệu</h1><p class="subtitle">${esc(err.message)}</p>`;
+});

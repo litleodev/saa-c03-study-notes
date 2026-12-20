@@ -35,46 +35,51 @@ function renderPatternCard(p, currentId) {
       <h3>${esc(p.title)}</h3>
       ${renderFlow(p, currentId)}
       <p>${p.desc}</p>
+      ${p.why ? `<div class="why"><span>Vì sao thiết kế như vậy:</span><ul>${p.why.map((w) =>
+        `<li><b>${w.choice}:</b> ${w.reason}</li>`).join("")}</ul></div>` : ""}
       <p class="when"><span>Khi nào dùng:</span> ${p.when}</p>
     </div>`;
 }
 
-// ── Kiến thức chính: sections[] → items[] ──
-// Item bảng { type: "table", label, note?, columns, rows }: cột đầu in đậm
+// ── Kiến thức chính: sections[] → items[], hiển thị như tài liệu (mục → mục con) ──
+// Viết hoa chữ đầu của đoạn văn (bỏ qua nếu đoạn mở đầu bằng thẻ HTML)
+const capFirst = (s) => s.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+
 function renderKeyPointTable(p) {
   const head = p.columns.map((c) => `<th>${c}</th>`).join("");
   const body = p.rows.map((r) => `<tr>${r.map((cell, i) =>
     `<td data-label="${esc(p.columns[i])}">${i === 0 ? `<b>${cell}</b>` : cell}</td>`
   ).join("")}</tr>`).join("");
-  return `
-    <div class="kp-row full">
-      <div class="kp-label">${p.label}</div>
-      <div class="kp-body">
-        ${p.note ? `<p class="kp-note">${p.note}</p>` : ""}
-        <table class="kp-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
-      </div>
-    </div>`;
+  return (p.note ? `<p class="kp-note">${p.note}</p>` : "") +
+    `<table class="kp-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
-// Gom mọi text của một item để tìm kiếm
-const keyPointText = (p) => p.type === "table"
-  ? [p.label, p.note || "", ...p.columns, ...p.rows.flat()].join(" ")
-  : [p.label || "", p.text || "", ...(p.list || [])].join(" ");
+// Gom mọi text của một item (kể cả mục con) để tìm kiếm
+const keyPointText = (p) => [
+  p.label || "", p.text || "", p.note || "",
+  ...(p.list || []), ...(p.columns || []), ...(p.rows || []).flat(),
+  ...(p.children || []).map(keyPointText)
+].join(" ");
 
-// Item thường { label?, text?, list? }: có label thì chia 2 cột nhãn / nội dung
-function renderKeyPoint(p) {
-  if (p.type === "table") return renderKeyPointTable(p);
-  const bodyHtml = (p.text || "") +
-    (p.list ? `<ul class="sub">${p.list.map((it) => `<li>${it}</li>`).join("")}</ul>` : "");
-  return p.label
-    ? `<div class="kp-row"><div class="kp-label">${p.label}</div><div class="kp-body">${bodyHtml}</div></div>`
-    : `<div class="kp-row full"><div class="kp-body">${bodyHtml}</div></div>`;
+// Item { label?, text?, list?, children? } hoặc bảng { type: "table", label, note?, columns, rows }.
+// label thành tiêu đề, nội dung nằm dưới, children là các mục con thụt vào.
+function renderKeyPoint(p, depth = 0) {
+  const tag = depth ? "h5" : "h4";
+  const body = p.type === "table"
+    ? renderKeyPointTable(p)
+    : (p.text ? `<p>${capFirst(p.text)}</p>` : "") +
+      (p.list ? `<ul>${p.list.map((it) => `<li>${it}</li>`).join("")}</ul>` : "");
+  return `<div class="kp-item">` +
+    (p.label ? `<${tag} class="kp-label">${p.label}</${tag}>` : "") +
+    body +
+    (p.children ? `<div class="kp-children">${p.children.map((c) => renderKeyPoint(c, depth + 1)).join("")}</div>` : "") +
+    `</div>`;
 }
 
 function renderSections(sections) {
   return sections.map((sec) =>
     (sec.title ? `<h3 class="kp-section">${esc(sec.title)}</h3>` : "") +
-    `<div class="kp">${sec.items.map(renderKeyPoint).join("")}</div>`
+    `<div class="kp">${sec.items.map((p) => renderKeyPoint(p)).join("")}</div>`
   ).join("");
 }
 

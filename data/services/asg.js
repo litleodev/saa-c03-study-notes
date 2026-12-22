@@ -140,6 +140,14 @@ SAA.add("service", {
             "Dùng với Target Tracking; target = độ trễ chấp nhận được / thời gian xử lý 1 message (ví dụ 10 giây / 0,1 giây = 100 message mỗi instance).",
             "Target Tracking điều chỉnh liên tục theo metric này; Step Scaling chỉ thay đổi theo bậc cố định, Simple Scaling phải chờ cooldown, Scheduled không theo tải thực tế nên không xử lý được spike."
           ]
+        },
+        {
+          "label": "AWS Auto Scaling (scaling plan)",
+          "text": "Dịch vụ <b>cấu hình scaling tập trung cho nhiều loại tài nguyên</b> của một ứng dụng ở một chỗ: EC2 ASG, ECS service, DynamoDB table và index, Aurora Replica, Spot Fleet.",
+          "list": [
+            "Bạn chọn mục tiêu (ưu tiên availability, ưu tiên chi phí hoặc cân bằng), dịch vụ tự tạo chính sách Target Tracking cho từng tài nguyên.",
+            "Khác EC2 Auto Scaling: EC2 Auto Scaling chỉ scale EC2 trong một ASG."
+          ]
         }
       ]
     },

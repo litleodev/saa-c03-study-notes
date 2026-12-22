@@ -122,9 +122,13 @@ SAA.add("service", {
           ]
         },
         {
-          "label": "Kubernetes ngoài Region",
-          "text": "Các cách chạy Kubernetes theo kiểu EKS ở data center của bạn thay vì trong Region của AWS.",
+          "label": "Container ngoài Region",
+          "text": "Các cách chạy container bằng ECS hoặc Kubernetes theo kiểu EKS ở data center của bạn thay vì trong Region của AWS.",
           "children": [
+            {
+              "label": "ECS Anywhere",
+              "text": "Tính năng cho ECS <b>điều phối container chạy trên server của bạn</b> (on-premises hoặc VM ở nơi khác) bằng cách cài ECS agent và SSM agent lên máy đó. Control plane (phần điều phối) vẫn là ECS trong Region, nên server phải kết nối được tới AWS."
+            },
             {
               "label": "EKS on Outposts",
               "text": "EKS chạy trên <b>AWS Outposts</b> (tủ máy chủ do AWS cung cấp và quản lý, đặt ngay trong data center của bạn). Dùng chung API và IAM của AWS, còn dữ liệu ở lại on-premises."
@@ -132,6 +136,21 @@ SAA.add("service", {
             {
               "label": "EKS Anywhere",
               "text": "Phần mềm chạy Kubernetes theo kiểu EKS trên <b>phần cứng của chính bạn</b>. Bạn tự lo hạ tầng nên phải vận hành nhiều hơn EKS on Outposts."
+            },
+            {
+              "label": "EKS Distro",
+              "text": "<b>Bản phân phối Kubernetes mã nguồn mở</b> mà EKS dùng (cùng phiên bản, cùng bản vá bảo mật). Bạn tự cài và tự vận hành hoàn toàn ở bất kỳ đâu; EKS Anywhere được xây trên EKS Distro và có thêm công cụ quản lý cluster."
+            },
+            {
+              "type": "table",
+              "label": "So sánh các cách chạy container ngoài Region",
+              "columns": ["Lựa chọn", "Phần cứng", "Control plane", "Mức vận hành của bạn"],
+              "rows": [
+                ["ECS Anywhere", "Server của bạn", "ECS trong Region", "Lo server, AWS lo điều phối"],
+                ["EKS on Outposts", "Outposts do AWS cung cấp", "AWS quản lý", "Ít nhất"],
+                ["EKS Anywhere", "Phần cứng của bạn", "Bạn tự chạy, có công cụ quản lý đi kèm", "Nhiều"],
+                ["EKS Distro", "Bất kỳ đâu", "Bạn tự chạy hoàn toàn", "Nhiều nhất"]
+              ]
             }
           ]
         }

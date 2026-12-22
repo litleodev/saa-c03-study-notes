@@ -16,7 +16,11 @@ SAA.add("manifest", {
       "name": "Integration",
       "services": ["sqs", "sns-eventbridge", "kinesis", "step-functions", "amazon-mq"]
     },
-    {"name": "Monitoring & Management", "services": ["cloudwatch", "cloudtrail-config"]},
+    {
+      "name": "Monitoring & Management",
+      "services": ["cloudwatch", "xray", "cloudtrail-config", "governance"]
+    },
+    {"name": "Front-end & Mobile", "services": ["amplify"]},
     {"name": "Migration", "services": ["migration"]},
     {"name": "AI/ML", "services": ["ai-ml"]},
     {"name": "Khái niệm", "services": ["global-infra", "dr", "cost"]}

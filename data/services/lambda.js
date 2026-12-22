@@ -66,6 +66,14 @@ SAA.add("service", {
           ]
         },
         {
+          "label": "Serverless Application Repository (SAR)",
+          "text": "Kho <b>ứng dụng serverless đóng gói sẵn</b> (dạng template AWS SAM, framework mô tả ứng dụng serverless) để tìm và deploy vào account của bạn, hoặc publish ứng dụng của bạn để chia sẻ cho account khác hay công khai.",
+          "list": [
+            "Ứng dụng được deploy qua CloudFormation; bạn trả phí cho tài nguyên được tạo (Lambda, API Gateway...), SAR không tính phí riêng.",
+            "Khác Lambda layer: layer chia sẻ thư viện giữa các function, còn SAR chia sẻ cả một ứng dụng gồm nhiều tài nguyên."
+          ]
+        },
+        {
           "label": "Ephemeral storage (/tmp)",
           "text": "Vùng <b>ổ đĩa tạm</b> của mỗi execution environment, nằm ở thư mục /tmp, để function ghi file trong lúc xử lý.",
           "list": [

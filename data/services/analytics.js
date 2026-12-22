@@ -200,6 +200,17 @@ SAA.add("service", {
         {
           "label": "Lake Formation",
           "text": "Dịch vụ giúp <b>xây và quản trị data lake trên S3</b>, với phân quyền chi tiết trên dữ liệu trong data lake."
+        },
+        {
+          "label": "Data Pipeline",
+          "text": "Dịch vụ <b>điều phối việc di chuyển và xử lý dữ liệu theo lịch</b> giữa các dịch vụ AWS và on-premises, ví dụ copy dữ liệu DynamoDB sang S3 mỗi ngày.",
+          "list": [
+            "AWS đã <b>ngừng nhận khách hàng mới</b>; workload mới dùng Glue, Step Functions hoặc MWAA (Managed Workflows for Apache Airflow). Trong đề có thể còn gặp như một đáp án."
+          ]
+        },
+        {
+          "label": "Data Exchange",
+          "text": "Dịch vụ để <b>tìm, đăng ký và dùng dữ liệu của bên thứ ba</b> (dữ liệu tài chính, thời tiết, y tế...) ngay trên AWS. Dữ liệu được đưa thẳng vào S3, hoặc truy cập qua API hay Redshift data share; bên cung cấp cũng dùng nó để bán dữ liệu."
         }
       ]
     },
@@ -225,6 +236,10 @@ SAA.add("service", {
     }
   ],
   "tips": [
+    {
+      "q": "Cần mua bộ dữ liệu của bên thứ ba và tự động nhận bản cập nhật vào S3",
+      "a": "<b>Data Exchange</b>."
+    },
     {"q": "Data warehouse cho báo cáo BI phức tạp trên dữ liệu lớn", "a": "<b>Redshift</b>."},
     {"q": "Đề có “MPP”, “data warehouse”, “serverless”, analyst muốn train ML bằng SQL", "a": "<b>Glue + Redshift Serverless + Redshift ML</b>. Loại Athena, RDS/Aurora."},
     {"q": "Dữ liệu Redshift thành nguội sau 30 ngày nhưng vẫn cần query SQL <b>ngay</b>, rẻ nhất", "a": "<b>UNLOAD sang S3 Standard-IA + Athena</b>. Loại “chuyển storage Redshift sang S3 IA”, thêm cluster Redshift nhỏ, Glacier Deep Archive."},
